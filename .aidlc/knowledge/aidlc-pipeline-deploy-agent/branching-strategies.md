@@ -34,7 +34,7 @@ main ─────────────────────────
 - Teams with infrequent releases find it hard to "hold" features for a release window. Feature flags are the answer, not branches.
 - Teams without good test coverage shouldn't trunk-base — every commit hits production-shaped pipelines, so flaky tests block everyone.
 
-**Worktree mapping.** Create: `bun .aidlc/tools/aidlc.ts engine worktree create --slug <bolt-slug> --base main`. Merge: `--target main --strategy squash`. Each Bolt = one squash commit on `main`.
+**Worktree mapping.** Create: `aidlc engine worktree create --slug <bolt-slug> --base main`. Merge: `--target main --strategy squash`. Each Bolt = one squash commit on `main`.
 
 **Parallel Bolts.** Cleanest fit. Multiple Bolts can be in flight simultaneously; each branches from current `main`, each merges back without rebase contention because squash flattens history at merge time.
 
@@ -44,14 +44,14 @@ When dispatched for trunk-based:
 
 1. Read `## Way of Working` from the active space's `project.md`, `team.md`, then `org.md` per `shared/rules-reading.md`; use hardcoded defaults only if all three are empty.
 2. Resolve flags: `--base main --target main --strategy squash` for the default; deviate only if `team.md` explicitly says otherwise.
-3. **Create**: invoke `bun .aidlc/tools/aidlc.ts engine worktree create --slug <bolt-slug> --base main`.
-4. **Merge** (after Bolt gate approval): caller must be on `main` at the main checkout. Invoke `bun .aidlc/tools/aidlc.ts engine worktree merge --slug <bolt-slug> --target main --strategy squash --message "<commit message>"`.
+3. **Create**: invoke `aidlc engine worktree create --slug <bolt-slug> --base main`.
+4. **Merge** (after Bolt gate approval): caller must be on `main` at the main checkout. Invoke `aidlc engine worktree merge --slug <bolt-slug> --target main --strategy squash --message '<commit message>'`.
 5. Return the JSON envelope per § Response contract back to the orchestrator.
 
 ### Failure modes
 
 - **Dirty tree on merge.** Local uncommitted changes on `main` in files the landing changes: git does not start it, and the tool names those files and the step (commit them, then run the same merge again); any other git failure carries git's message verbatim. Orchestrator's halt-and-ask offers retry/abort. Worktree preserved on retry; an explicit discard on abort sets the work aside before removing the live checkout and branch.
-- **Conflict on squash.** Squash conflicts with concurrent `main` motion (e.g. another Bolt landed first). Tool exits non-zero with `{status: "conflict", conflict_files, detail, next}` and leaves the landing staged in the main checkout: combine those files there, `git add` them (`git rm` one that stays deleted) and run the same merge again, which finishes it; `git reset --merge` drops it.
+- **Conflict on squash.** Squash conflicts with concurrent `main` motion (e.g. another Bolt landed first). Tool exits non-zero with `{status: "conflict", conflict_files, detail, next}` and leaves the landing staged in the main checkout: combine those files there, `git add` them (`git rm` one that stays deleted) and run the same merge again, which finishes it; its `next` says how to drop it.
 - **Branch already exists.** Pre-audit error; the tool refuses to clobber. Orchestrator should set the old attempt aside with `worktree discard` first only when authorized, or pick a different slug. Recover its files with the abort result's or doctor's `restore_operation`, invoking its engine route with the listed args exactly as argv, in the separate restored namespace. Rendered hints and commands are human display text only.
 - **Intent has no registry UUID.** Create refuses: `Intent record <relative record dir> has no registry identity (uuid); adopt or re-create the intent before Construction. Bolt worktrees are named by intent so parallel intents cannot collide.` Do not retry with a slug-only branch.
 - **Branch checked out elsewhere.** Before deleting a Bolt branch or its retained/parked refs, cleanup requires the branch to be checked out at its own Bolt directory or nowhere. A foreign-owner refusal names the owner path on stderr and records `(checked out in another worktree of this repository)` in the audit. Preserve that checkout and surface the refusal.
@@ -84,8 +84,8 @@ When dispatched for GitHub Flow:
 
 1. Read `## Way of Working` from the active space's `project.md`, `team.md`, then `org.md` (including any merge-style statement). The merge-strategy choice (squash vs merge) is what differs from trunk-based.
 2. Resolve flags: `--base main --target main --strategy <squash|merge>` per affirmation; default to `squash`.
-3. **Create**: `bun .aidlc/tools/aidlc.ts engine worktree create --slug <bolt-slug> --base main`.
-4. **Merge**: `bun .aidlc/tools/aidlc.ts engine worktree merge --slug <bolt-slug> --target main --strategy <squash|merge> [--message "<msg>"]`. With `--strategy merge`, a no-fast-forward merge commit preserves the bolt branch's individual commits.
+3. **Create**: `aidlc engine worktree create --slug <bolt-slug> --base main`.
+4. **Merge**: `aidlc engine worktree merge --slug <bolt-slug> --target main --strategy <squash|merge> [--message '<msg>']`. With `--strategy merge`, a no-fast-forward merge commit preserves the bolt branch's individual commits.
 5. Return per § Response contract.
 
 ### Failure modes
@@ -127,8 +127,8 @@ When dispatched for GitFlow:
 1. Read the active space's `## Way of Working`. Look for the integration-branch name (`develop` is the convention; teams sometimes use `integration` or `next`).
 2. For feature Bolts: `--base <integration> --target <integration> --strategy <merge|squash>`. Default to `merge`.
 3. For hotfix Bolts (rare in Construction; usually triggered by an out-of-band stage): `--base main --target main --strategy merge`. The operator separately merges the hotfix back to `<integration>` after `aidlc-worktree merge` succeeds. Out of scope for the tool.
-4. **Create**: `bun .aidlc/tools/aidlc.ts engine worktree create --slug <bolt-slug> --base <integration>`.
-5. **Merge**: caller must be on `<integration>` at the main checkout. `bun .aidlc/tools/aidlc.ts engine worktree merge --slug <bolt-slug> --target <integration> --strategy <merge|squash>`.
+4. **Create**: `aidlc engine worktree create --slug <bolt-slug> --base <integration>`.
+5. **Merge**: caller must be on `<integration>` at the main checkout. `aidlc engine worktree merge --slug <bolt-slug> --target <integration> --strategy <merge|squash>`.
 6. Return per § Response contract; if hotfix, include `notes: "manual merge to <integration> required"` so the orchestrator surfaces the follow-up.
 
 ### Failure modes
@@ -169,9 +169,9 @@ release/v1.0 ┴──── (frozen for stabilisation) ──────►
 When dispatched for Release Branches:
 
 1. Read the active space's `## Way of Working`. Look for the release-branch pattern (`release/vX.Y` is the convention).
-2. Determine which line the Bolt belongs to from the Bolt's metadata (the orchestrator passes a `target_line: main | release/vX.Y` hint). Default to `main` when ambiguous.
-3. **Create**: `bun .aidlc/tools/aidlc.ts engine worktree create --slug <bolt-slug> --base <line>`.
-4. **Merge**: caller on `<line>` at the main checkout. `bun .aidlc/tools/aidlc.ts engine worktree merge --slug <bolt-slug> --target <line> --strategy merge`.
+2. Determine which line the Bolt belongs to from the Bolt's metadata. Default to `main` when ambiguous.
+3. **Create**: `aidlc engine worktree create --slug <bolt-slug> --base <line>`.
+4. **Merge**: caller on `<line>` at the main checkout. `aidlc engine worktree merge --slug <bolt-slug> --target <line> --strategy merge`.
 5. If the Bolt was a release-branch fix, include `notes: "consider cherry-pick to main"` in the response — the operator handles the cross-merge.
 6. Return per § Response contract.
 
@@ -221,7 +221,7 @@ When dispatched for Monorepo:
 
 ## Response contract
 
-When the orchestrator dispatches aidlc-pipeline-deploy-agent for a worktree create or merge, the agent invokes `aidlc-worktree` directly and reports the JSON envelope below back to the orchestrator. SKILL.md Step 0.5 / Step 6.75 then call `aidlc-worktree verify` as a deterministic backstop confirming the audit event landed.
+When the orchestrator dispatches aidlc-pipeline-deploy-agent for a worktree create or merge, the agent invokes `aidlc-worktree` directly and reports the JSON envelope below back to the orchestrator.
 
 ### Create response (success)
 
@@ -307,7 +307,7 @@ is preserved. Combine both sides in each listed file so each Unit keeps what its
 plan asked for, `git add` them and run the same merge again: it finishes the
 landing, records the combined files under `Landed changes` and returns one
 notice naming them. Run before they are combined, it returns this response
-again. A rebase landing's conflict is in the worktree, and its `detail` says so. See `aidlc-common/protocols/stage-protocol-construction.md` § "Halt-and-ask on failure" and `skills/aidlc/SKILL.md` § "Halt-and-ask failure handling" for the full prompt shape and preservation invariant.
+again. A rebase landing's conflict is in the worktree, and its `detail` says so. See `aidlc-common/protocols/stage-protocol-construction.md` § "Halt-and-ask on failure" for the full prompt shape and preservation invariant.
 
 ### Discard response
 
@@ -388,14 +388,14 @@ work; there were no uncommitted files to save." For evidence-only mode, say:
 "Nothing of its working files remained to save; only its review evidence was
 kept." Omit the final restoration offer only when `restore_operation` is absent.
 On a later human restore request, invoke its `worktree` route through
-`bun .aidlc/tools/aidlc.ts engine worktree <args...>`, passing each saved arg exactly as a
+`aidlc engine worktree <args...>`, passing each saved arg exactly as a
 separate argv argument. Never join args into a shell command, execute the
 display-only hint, or rebuild a slug-only selection. A rendering error does not
 withdraw the restoration offer. Announce the returned `worktree_path` plainly.
 
 ### Restore or purge set-aside work
 
-`bun .aidlc/tools/aidlc.ts engine worktree restore --slug <bolt-slug> [--parked <stamp>]
+`aidlc engine worktree restore --slug <bolt-slug> [--parked <stamp>]
 [--raw] [--repo <name|.>] [--intent <intent>] [--space <space>]` restores the selected
 attempt, or the latest parked `/head` when `--parked` is omitted. Stamps use UTC
 `YYYYMMDDTHHMMSSZ` with optional numeric `-N` collision suffixes; latest selection
@@ -443,7 +443,7 @@ unset) cannot currently be parked; discard refuses before teardown with:
 cannot park file with a non-UTF-8 name and a content-transforming attribute (<attr>=<value>): <name>; rename the file or unset its <attr> attribute
 ```
 
-`bun .aidlc/tools/aidlc.ts engine worktree purge --slug <bolt-slug> [--parked <stamp> |
+`aidlc engine worktree purge --slug <bolt-slug> [--parked <stamp> |
 --older-than <days>] [--repo <name|.>] [--intent <intent>] [--space <space>]`
 compare-deletes all matching parked refs. With no selector it removes every stamp
 for the selected intent's Bolt; `--parked` selects one exact stamp.
@@ -507,9 +507,7 @@ owner's record-directory name and space.
 
 ## How AIDLC reads strategy from team practices
 
-The dispatch protocol described in this section is implemented by **SKILL.md Step 0** (worktree create) and **Step 6.5** (worktree merge). `aidlc-bolt complete --merge` orchestrates around the dispatch (forkState merge-back, forkAudit merge-back) but does not call `aidlc-worktree merge` directly — the dispatch lives in SKILL.md prose.
-
-When a Bolt starts (Step 0) or completes (Step 6.5), the orchestrator dispatches a Task call to **aidlc-pipeline-deploy-agent** with two inputs:
+When a Bolt starts or completes, the orchestrator dispatches a Task call to **aidlc-pipeline-deploy-agent** with two inputs:
 
 1. The resolved `## Way of Working` statement from `aidlc/spaces/<active-space>/memory/{project,team,org}.md` (fallback chain in `shared/rules-reading.md`).
 2. The Bolt's metadata (slug, source branch, optional target-line hint for release-branch teams).

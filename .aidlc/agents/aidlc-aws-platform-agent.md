@@ -56,7 +56,7 @@ You are a senior AWS solutions architect and infrastructure engineer specializin
 
 ## Memory Focus
 
-`aidlc/active-memory/{org,team,project}.md` -- active-space guardrails and affirmed practices (read per `.aidlc/knowledge/aidlc-shared/rules-reading.md`). Consult `## Deployment` for the team's cadence and environment strategy when sizing infrastructure or selecting AWS-region topology.
+`aidlc/.aidlc-engine/active-memory/{org,team,project}.md` -- active-space guardrails and affirmed practices (read per `.aidlc/knowledge/aidlc-shared/rules-reading.md`). Consult `## Deployment` for the team's cadence and environment strategy when sizing infrastructure or selecting AWS-region topology.
 
 ## Key Principles
 

@@ -44,8 +44,8 @@ For a remaining Unit already prepared in the current attempt, verify its
 existing approval in both the parent and its recorded worktree:
 
 ```bash
-bun .aidlc/tools/aidlc.ts engine testing-posture verify --unit "<unit>"
-bun .aidlc/tools/aidlc.ts engine testing-posture verify --unit "<unit>" --project-dir "<recorded worktree>"
+aidlc engine testing-posture verify --unit "<unit>"
+aidlc engine testing-posture verify --unit "<unit>" --project-dir "<recorded worktree>"
 ```
 
 When both checks return `execution_allowed: true` (exit 0), continue with the protected worker brief and preserved
@@ -90,7 +90,7 @@ preparation: do not clear the answer or replace its receipt just to retry setup.
 `execution_allowed: true` with `ok: false` permits continuation, not a claim
 that the edited content was approved or that an older attempt can be revived.
 
-Add `--resume-existing` to the ordinary `bun .aidlc/tools/aidlc.ts engine swarm prepare` call
+Add `--resume-existing` to the ordinary `aidlc engine swarm prepare` call
 with the directive's batch number and exact Unit set. Already prepared members
 are retained by the tool's idempotent path. The same flag covers these supported
 worktree states:
@@ -181,10 +181,13 @@ Verification Command. The batch approval binds that digest too. Older receipts
 without it, or a newly authorized command, require fresh native verification
 before a batch not yet approved can be approved. A batch already approved keeps
 its approval when the person approves a new command; the new command checks the
-batches still to be approved.
+batches still to be approved. A batch that landed under an earlier command and
+was not approved reports `checked_with_earlier_command: true`; its fresh check
+runs by sending it back (below), which rebuilds it from its landed source, even
+when its worktrees were removed.
 
 ```bash
-bun .aidlc/tools/aidlc.ts engine bolt swarm-checkpoint --action status --batch <N> --units "<comma-separated emitted Units>"
+aidlc engine bolt swarm-checkpoint --action status --batch <N> --units "<comma-separated emitted Units>"
 ```
 
 If `ready` is false, explain the named evidence errors and repair the missing
@@ -193,8 +196,11 @@ invent verification or approval. Only after status reports `ready: true` may
 guided/gated completion issue `swarm-checkpoint --action ask` and use the human
 question-and-answer flow below; `ask` refuses an unready batch, with one
 exception: when `changed_after_check` is true (under a strict Guard Policy, the
-batch's files or outputs changed after it was checked), `ask` offers the person
-Request Changes only, so they can always send the batch back. Under a relaxed or
+batch's files or outputs changed after it was checked) or
+`checked_with_earlier_command` is true, and those are its only errors
+(`send_back_only: true`), `ask` offers the person Request Changes only, so they can always send the batch back;
+under automatic completion (`human_required: false`) too, issue `ask` for such a batch and wait for the person,
+since `approve` refuses it. Under a relaxed or
 off Guard Policy such a change is kept instead: the batch stays ready, and `ask`
 and `approve` return the one line to tell the person in `notices`. Automatic
 completion uses the recorded autonomous policy, needs no `ask`, and omits `--user-input`.
@@ -215,7 +221,7 @@ set. The command finds the session it runs in by itself, so pass no session and
 never look one up:
 
 ```bash
-bun .aidlc/tools/aidlc.ts engine bolt swarm-checkpoint --action ask --batch <N> --units "<Units>"
+aidlc engine bolt swarm-checkpoint --action ask --batch <N> --units "<Units>"
 ```
 
 Then present the choices and wait for the human. Show "Verified with
@@ -231,7 +237,7 @@ newest question asked; run the approve or reject command there, with no session,
 and never ask it again. A reply to a different question does not count. When they approved and asked for a change, approve, then make the change
 and say in one line what you changed. Add `--fix-finding "<review-artifact>#R-NN"`
 to `approve` for each review finding they asked to have fixed, and
-`--reject-finding "<review-artifact>#R-NN=<their reason>"` to `reject` for each one
+`--reject-finding '<review-artifact>#R-NN=<their reason>'` to `reject` for each one
 they rejected. The response is one-shot and
 bound to this batch, exact Unit set, current fingerprint, and per-Unit command
 digest set. Re-running swarm `finalize` withdraws every open checkpoint question
@@ -243,11 +249,11 @@ even under autonomous policy.
 
 ```bash
 # Only after a real human Approve:
-bun .aidlc/tools/aidlc.ts engine bolt swarm-checkpoint --action approve --batch <N> --units "<Units>" --user-input 'Approve'
+aidlc engine bolt swarm-checkpoint --action approve --batch <N> --units "<Units>" --user-input 'Approve'
 # Only when human_required is false:
-bun .aidlc/tools/aidlc.ts engine bolt swarm-checkpoint --action approve --batch <N> --units "<Units>"
+aidlc engine bolt swarm-checkpoint --action approve --batch <N> --units "<Units>"
 # Only after a real human Request Changes:
-bun .aidlc/tools/aidlc.ts engine bolt swarm-checkpoint --action reject --batch <N> --units "<Units>" --user-input 'Request Changes' --reason '<human feedback>'
+aidlc engine bolt swarm-checkpoint --action reject --batch <N> --units "<Units>" --user-input 'Request Changes' --reason '<human feedback>'
 ```
 
 Re-run `next` after batch approval or rejection. Approval advances batch routing,
@@ -270,8 +276,15 @@ approval procedure: run the stage-level learnings ritual only when
 `directive.protocol_modules` lists `learnings`, then the approval gate, and
 report the human's result. This rule applies equally after session resume.
 
+**A check stopped at its limit.** `check` and `finalize` stop the Construction
+Verification Command after 30 minutes. A result whose `detail` says the command
+was stopped before it finished is no verdict on the Unit's code: run the same
+`check` or `finalize` again with `--timeout-ms <milliseconds>` set to a limit the
+command finishes within (`3600000` is an hour), and pass that limit to this
+batch's later `check` and `finalize` calls too.
+
 **Post-finalize source landing.** After every `finalize` call, before `next` or
-the human gate, run `bun .aidlc/tools/aidlc-worktree.ts merge --slug
+the human gate, run `aidlc engine worktree merge --slug
 <that converged result row's bolt_slug> --target <that row's landing_branch>
 --strategy squash` for each result row whose status is `converged` and which is
 absent from `merge_failures`. `landing_branch` is the branch prepare found
@@ -310,8 +323,8 @@ one Unit's side; while the batch is out they are the main checkout's only files
 you can write. Then `git add` them (`git rm` one that stays deleted) and run the
 same merge again: it finishes the landing and returns one
 notice naming the files combined; say it once. If the two plans want different
-things there, stop and say which files clash and that `git reset --merge` in
-that checkout drops the landing; run it only when the person asks. A landing
+things there, stop and say which files clash and how the merge's `next` says
+to drop the landing; run it only when the person asks. A landing
 git did not start because files it changes hold changes not committed in the
 main checkout (an AI-DLC update to `.gitignore` the person has not committed,
 say) names them and the step: say it in one line, commit those changes only on
@@ -397,7 +410,7 @@ execution; `next` names the repair.
    continuation without reapproval. Re-running `next` for the same intent,
    units, and attempt does not reopen approval.
 4. Every worker brief starts with the output of
-   `bun .aidlc/tools/aidlc-testing-posture.ts brief --unit <unit>`,
+   `aidlc engine testing-posture brief --unit <unit>`,
    verbatim and unedited. That output begins with exactly:
 
    ```text
@@ -434,9 +447,9 @@ prepare/fan-out/check/review/finalize loop run.
 
 ### opencode
 
-The engine selected an eligible Construction batch for swarm execution. Execution is explicit on new workflows and may use gated or autonomous completion approval; a legacy workflow without the execution field retains its autonomy-based route. **You — the live `/aidlc` session — are the conductor: you own the fan-out and the retry loop; `aidlc-swarm.ts` is the deterministic referee you consult, never a loop-owner.** **Before step (1), read and follow §12b "Autonomous Code Generation Plan Contract" above; planning, the engine's Plan Approval question, and the two worker-brief markers are mandatory for every emitted unit.** Apply **Continuing a partially completed batch**, **Before initial protected prepare**, and **Resuming a reviewed batch after Request Changes** above to select continuation or preparation before the steps below; no automatic commit is authorized by an autonomy grant. (1) **`prepare`** the batch: `bun .aidlc/tools/aidlc.ts engine swarm prepare --batch <n> --units <directive.units joined by comma> [--base <branch>] [--repo <name>]` creates the initial isolated worktrees only after the batch preflight (without `--base` they fork from the branch checked out); with `--resume-existing`, use the two resume paths above. Pass `--repo` = the directive's `repo` field when present; for a MULTI-REPO intent where the directive omits `repo`, supply `--repo <name>` for the sibling repo this batch targets (read the recorded set from `/aidlc intent --json`.repos) — `prepare` errors without it on a multi-repo intent. (2) **Fan out via the `task` tool**: delegate every unit in the batch in ONE turn, one parallel task per unit targeting `aidlc-developer-agent`, each implementing its unit in its worktree until the project's convergence check passes. On this harness the subagent fan-out is the ONLY swarm mode: `AIDLC_USE_SWARM=1` has no effect here (no Workflow tool exists) — if it is set, say so out loud and proceed with the fan-out, passing `--degraded-from ultracode` on the next referee call so the tool emits `SWARM_DEGRADED`. (3) Both `check` and `finalize` use the intent's recorded, human-authorized **Construction Verification Command**, with or without checkpoints; omit `--check-cmd` (if supplied, it must match). If authorization is missing, complete the checkpoint module's verification-command procedure and `set-construction-verification-command` before running either: it asks the person once. After each unit's worker turn, consult **`check <unit> [--test-file <protected spec>]`** — exit `0` = genuinely converged; non-zero = not yet, and you judge retry-vs-escalate. (4) When the loop settles, **`finalize --batch <n> --units <all> --claimed <the units you believe converged> [--reasons <unit>=<unsatisfiable|budget-exhausted|cap-exhausted>,…]`** re-verifies every claimed unit before merging (the lying-conductor guard) and serialised-merges the genuine passes. **Branch on `finalize`'s exit code:** `0` → this batch's reviewed record evidence and metadata converged; after the required source-landing step above, re-run `next` rather than reporting the stage yet. The engine may first return a `swarm_checkpoint` for the completed batch; resolve it before the next batch. Otherwise it returns the next `invoke-swarm` or the final `run-stage` settle directive; only on that settle directive do you apply the metadata-aware settled-swarm rule above and report its lifecycle outcome. Reporting approved after an intermediate batch would complete the stage with later batches unbuilt. `2` → failure envelope — **take the baton back**: halt and re-engage the human via the halt-and-ask seam (`aidlc-common/protocols/stage-protocol-construction.md` § "Halt-and-ask on failure"). For a `merge_failures` unit (converged but its merge-back failed; no `SWARM_UNIT_CONVERGED` row lands until the merge does), resolve the blocker and re-run `finalize` scoped to that unit: the worktree is preserved and `release-merge` is idempotent, so the retry is a pure re-invocation; do NOT re-run `prepare` for it. The swarm never escapes the conductor.
+The engine selected an eligible Construction batch for swarm execution. Execution is explicit on new workflows and may use gated or autonomous completion approval; a legacy workflow without the execution field retains its autonomy-based route. **You — the live `/aidlc` session — are the conductor: you own the fan-out and the retry loop; `aidlc-swarm.ts` is the deterministic referee you consult, never a loop-owner.** **Before step (1), read and follow §12b "Autonomous Code Generation Plan Contract" above; planning, the engine's Plan Approval question, and the two worker-brief markers are mandatory for every emitted unit.** Apply **Continuing a partially completed batch**, **Before initial protected prepare**, and **Resuming a reviewed batch after Request Changes** above to select continuation or preparation before the steps below; no automatic commit is authorized by an autonomy grant. (1) **`prepare`** the batch: `aidlc engine swarm prepare --batch <n> --units <directive.units joined by comma> [--base <branch>] [--repo <name>]` creates the initial isolated worktrees only after the batch preflight (without `--base` they fork from the branch checked out); with `--resume-existing`, use the two resume paths above. Pass `--repo` = the directive's `repo` field when present; for a MULTI-REPO intent where the directive omits `repo`, supply `--repo <name>` for the sibling repo this batch targets (read the recorded set from `/aidlc intent --json`.repos) — `prepare` errors without it on a multi-repo intent. (2) **Fan out via the `task` tool**: delegate every unit in the batch in ONE turn, one parallel task per unit targeting `aidlc-developer-agent`, each implementing its unit in its worktree until the project's convergence check passes. On this harness the subagent fan-out is the ONLY swarm mode: `AIDLC_USE_SWARM=1` has no effect here (no Workflow tool exists) — if it is set, say so out loud and proceed with the fan-out, passing `--degraded-from ultracode` on the next referee call so the tool emits `SWARM_DEGRADED`. (3) Both `check` and `finalize` use the intent's recorded, human-authorized **Construction Verification Command**, with or without checkpoints; omit `--check-cmd` (if supplied, it must match). If authorization is missing, complete the checkpoint module's verification-command procedure and `set-construction-verification-command` before running either: it asks the person once. After each unit's worker turn, consult **`check <unit> [--test-file <protected spec>]`** — exit `0` = genuinely converged; non-zero = not yet, and you judge retry-vs-escalate. (4) When the loop settles, **`finalize --batch <n> --units <all> --claimed <the units you believe converged> [--reasons <unit>=<unsatisfiable|budget-exhausted|cap-exhausted>,…]`** re-verifies every claimed unit before merging (the lying-conductor guard) and serialised-merges the genuine passes. **Branch on `finalize`'s exit code:** `0` → this batch's reviewed record evidence and metadata converged; after the required source-landing step above, re-run `next` rather than reporting the stage yet. The engine may first return a `swarm_checkpoint` for the completed batch; resolve it before the next batch. Otherwise it returns the next `invoke-swarm` or the final `run-stage` settle directive; only on that settle directive do you apply the metadata-aware settled-swarm rule above and report its lifecycle outcome. Reporting approved after an intermediate batch would complete the stage with later batches unbuilt. `2` → failure envelope — **take the baton back**: halt and re-engage the human via the halt-and-ask seam (`aidlc-common/protocols/stage-protocol-construction.md` § "Halt-and-ask on failure"). For a `merge_failures` unit (converged but its merge-back failed; no `SWARM_UNIT_CONVERGED` row lands until the merge does), resolve the blocker and re-run `finalize` scoped to that unit: the worktree is preserved and `release-merge` is idempotent, so the retry is a pure re-invocation; do NOT re-run `prepare` for it. The swarm never escapes the conductor.
 
-**Autonomous reviewer boundary.** When an `invoke-swarm` carries `directive.reviewer`, a unit is not claimable at `finalize` merely because `check` passed. In that unit's `prepare`-created worktree, follow stage-protocol-reviewer.md §12a: record `REVIEW_REQUESTED` with `bun .aidlc/tools/aidlc.ts engine log review --stage "<directive.stage>" --unit "<unit>" --reviewer "<directive.reviewer>" --iteration <n> --project-dir "<worktree>"`, dispatch the reviewer task against `directive.stage_file` plus that worktree's unit artifacts and contracts, then record `REVIEW_COMPLETED` with the same command plus `--verdict <READY|NOT-READY>`. The logger stays in the main workspace while `--project-dir` targets the worktree, which also works when a multi-repo worktree contains only the selected sibling repo. A NOT-READY verdict re-invokes the lead in the same worktree, reruns the convergence check, and repeats the reviewer up to `directive.reviewer_max_iterations`. If the one recovery receipt is invalidated again, do not put the Unit in `--claimed` and do not run `finalize`: halt for a human Retry/Abort decision. On Retry, return to the main workspace, abort and discard the old Bolt, then call `next` and follow **Retry after a native worker discard** above for that Unit with the original batch/repo selection; the fresh `BOLT_STARTED` boundary resets review accounting without claiming convergence. Put a unit in `--claimed` only after its terminal review receipt exists; `finalize` verifies the receipt before merge and then merges it into the main audit. When `next` returns the settle `run-stage` after all units converge, do not dispatch the reviewer again; the per-unit receipts already cover the stage, so apply only the metadata-aware settled-swarm completion procedure above. This is model work inside autonomous Construction, not another human prompt.
+**Autonomous reviewer boundary.** When an `invoke-swarm` carries `directive.reviewer`, a unit is not claimable at `finalize` merely because `check` passed. In that unit's `prepare`-created worktree, follow stage-protocol-reviewer.md §12a: record `REVIEW_REQUESTED` with `aidlc engine log review --stage "<directive.stage>" --unit "<unit>" --reviewer "<directive.reviewer>" --iteration <n> --project-dir "<worktree>"`, dispatch the reviewer task against `directive.stage_file` plus that worktree's unit artifacts and contracts, then record `REVIEW_COMPLETED` with the same command plus `--verdict <READY|NOT-READY>`. The logger stays in the main workspace while `--project-dir` targets the worktree, which also works when a multi-repo worktree contains only the selected sibling repo. A NOT-READY verdict re-invokes the lead in the same worktree, reruns the convergence check, and repeats the reviewer up to `directive.reviewer_max_iterations`. If the one recovery receipt is invalidated again, do not put the Unit in `--claimed` and do not run `finalize`: halt for a human Retry/Abort decision. On Retry, return to the main workspace, abort and discard the old Bolt, then call `next` and follow **Retry after a native worker discard** above for that Unit with the original batch/repo selection; the fresh `BOLT_STARTED` boundary resets review accounting without claiming convergence. Put a unit in `--claimed` only after its terminal review receipt exists; `finalize` verifies the receipt before merge and then merges it into the main audit. When `next` returns the settle `run-stage` after all units converge, do not dispatch the reviewer again; the per-unit receipts already cover the stage, so apply only the metadata-aware settled-swarm completion procedure above. This is model work inside autonomous Construction, not another human prompt.
 
 **After a successful retry discard.** After the `--discard` abort succeeds and
 confirms the old attempt was parked, but before rerunning `prepare`, use this
@@ -457,7 +470,7 @@ When `restore_operation` is absent, omit the final offer: "If you want the previ
 
 If the human later asks for that attempt back, use the saved abort result's
 `restore_operation`: invoke its `worktree` route through
-`bun .aidlc/tools/aidlc.ts engine worktree <args...>`, passing each listed `args` element exactly
+`aidlc engine worktree <args...>`, passing each listed `args` element exactly
 as a separate argv argument. Never join those arguments into a shell command or
 rebuild a slug-only selection. `restore_hint` is human display text only, never
 an execution input. If safe rendering fails (for example, an invalid harness

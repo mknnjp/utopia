@@ -110,7 +110,7 @@ Per-Bolt questions (the aidlc-delivery-agent loops these during artifact generat
 - Is this Bolt the thin end-to-end slice (the walking skeleton)? If yes, which parts of the architecture does it prove out?
 - What has to be true for this Bolt to count as done?
 - What will shipping this Bolt tell us that we do not know yet?
-- Which mob owns this Bolt? (References teams from 1.5 when 1.5 ran; when 1.5 was SKIP — mvp, classic — default to aidlc-developer-agent for all Bolts.)
+- Which mob is planned to build this Bolt? (References teams from 1.5 when 1.5 ran; when 1.5 was SKIP — mvp, classic — plan aidlc-developer-agent for all Bolts.) Who builds the Units is not this stage's question.
 
 NOTE: Bolt sequencing records the economic rationale, while the engine consumes
 the actual Unit DAG and iteration choice. When skeleton-on applies, confirm that
@@ -141,7 +141,7 @@ initials all qualify. Gloss and move on; do not restructure the artifact around
 the explanation.
 
 - `bolt-plan.md` — the ordered sequence of Bolts. Each Bolt entry: included Unit(s) of Work, walking-skeleton marker if applicable, Definition of Done for that Bolt, confidence hypothesis ("what will shipping this Bolt prove?"), expected demo.
-- `team-allocation.md` — Bolt-to-mob assignment. References teams from 1.5 when 1.5 ran (enterprise, feature). When 1.5 is SKIP (mvp, classic), states that all Bolts are executed by aidlc-developer-agent (AI). When team count > 1, this is the Program Board analog.
+- `team-allocation.md` — the planned Bolt-to-mob assignment. References teams from 1.5 when 1.5 ran (enterprise, feature). When 1.5 is SKIP (mvp, classic), plans aidlc-developer-agent (AI) for every Bolt. When team count > 1, this is the Program Board analog.
 - `risk-and-sequencing-rationale.md` — the why behind the Bolt ordering: WSJF-style scoring, risk-first argument, walking-skeleton-first argument, or value-first argument. References the heuristic used (Cohn, Reinertsen CD3, or SAFe WSJF).
 - `external-dependency-map.md` — gated items (external APIs, data availability windows, approval lead times, external-team hand-offs) mapped to the Bolts that consume them. Lightweight or empty when fully AI-contained.
 
@@ -165,7 +165,7 @@ stage before Construction begins.
 ### Step 6: Completion Handoff
 
 Hand completion to `stage-protocol.md` via
-`bun .aidlc/tools/aidlc.ts engine orchestrate report --stage delivery-planning --result <outcome>`.
+`aidlc engine orchestrate report --stage delivery-planning --result <outcome>`.
 That `report` call owns every lifecycle transition and advancement; never perform one in prose, and never narrate this bookkeeping to the user.
 
 **Construction iteration.** Read the recorded choice before you recommend
@@ -175,7 +175,7 @@ each Unit's applicable design stages and Code Generation run serially, followed
 by its verified completion checkpoint.
 An explicit stage-major choice remains valid. To enable later Code Generation
 batches, obtain the human's execution choice, set iteration to stage-major, then
-run `bun .aidlc/tools/aidlc.ts engine state set-construction-execution swarm`. This works with
+run `aidlc engine state set-construction-execution swarm`. This works with
 either gated or autonomous completion approval; the autonomy answer never changes
 execution order. Unit-major stays serial and refuses a contradictory swarm
 setting; select serial before returning to unit-major. For checkpoint-enabled work,
@@ -184,7 +184,7 @@ later Units, under either iteration order.
 
 Preserve an existing explicit choice. When the person asks to change the order
 ("let's do each stage for both units together first"), run
-`bun .aidlc/tools/aidlc.ts engine state set-construction-iteration <unit-major|stage-major>` in
+`aidlc engine state set-construction-iteration <unit-major|stage-major>` in
 that turn and say its `notice` line word for word; do not ask them to confirm it.
 Do not silently migrate a legacy workflow: without the checkpoint field it keeps
 its prior first-stage review, and its late stage approvals come as one question.
@@ -230,7 +230,7 @@ below; the command finds the session it runs in by itself, so pass no session
 and never look one up:
 
 ```bash
-bun .aidlc/tools/aidlc.ts engine log decision --stage "<directive.stage>" --checkpoint verification-command --command-file verification-command.txt --decision "Use this command to verify each completed Unit?" --options "Approve,Request Changes"
+aidlc engine log decision --stage "<directive.stage>" --checkpoint verification-command --command-file verification-command.txt --decision "Use this command to verify each completed Unit?" --options "Approve,Request Changes"
 ```
 
 Copy the complete canonical command exactly from the `command` field in the
@@ -258,8 +258,8 @@ approve, record their answer, and set the command with the matching tool-owned
 receipt:
 
 ```bash
-bun .aidlc/tools/aidlc.ts engine log answer --stage "<directive.stage>" --checkpoint verification-command --command-file verification-command.txt --details "Approve"
-bun .aidlc/tools/aidlc.ts engine state set-construction-verification-command --command-file verification-command.txt
+aidlc engine log answer --stage "<directive.stage>" --checkpoint verification-command --command-file verification-command.txt --details "Approve"
+aidlc engine state set-construction-verification-command --command-file verification-command.txt
 ```
 
 For **Request Changes**, record the same `log answer` with

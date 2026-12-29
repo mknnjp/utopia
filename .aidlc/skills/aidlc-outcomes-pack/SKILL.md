@@ -4,7 +4,7 @@ description: >
   Generate a comprehensive handover document at workflow close so the
   team can own, operate, and continue the system without re-running the
   workflow. Stage/phase/learning counts come from
-  `bun .aidlc/tools/aidlc.ts engine runtime summary`; prose comes from the artefacts. Writes
+  `aidlc engine runtime summary`; prose comes from the artefacts. Writes
   OUTCOMES.md but never mutates workflow state or emits audit events.
 argument-hint: ""
 user-invocable: true
@@ -32,7 +32,7 @@ Stage tallies, per-phase rollup, memory-entry counts, and learnings
 captured come from the tool, not from eyeballing the artefact tree:
 
 ```bash
-bun .aidlc/tools/aidlc.ts engine runtime summary --json
+aidlc engine runtime summary --json
 ```
 
 Section *content* (what was built, setup steps, decisions) is yours to
@@ -43,7 +43,7 @@ appears in the pack must trace to the tool's output.
 
 ### Step 1: Read the aggregates
 
-Run `bun .aidlc/tools/aidlc.ts engine runtime summary --json`.
+Run `aidlc engine runtime summary --json`.
 
 If it exits non-zero (no `runtime-graph.json` yet), print:
 
@@ -105,15 +105,12 @@ Write `OUTCOMES.md` at the workspace root (outside `<record>/`):
 - Alternatives considered and why rejected
 - Constraints that shaped the design (from rules and practices)
 
-## 6. What to Commit vs Archive
+## 6. What to Commit
 | Artifact | Action | Destination |
 |----------|--------|-------------|
 | `decisions.md` (per stage) | Commit | `docs/decisions/` |
 | Architecture summary (1 page) | Write + commit | `docs/architecture.md` |
 | NFR summary table | Write + commit | `docs/nfr-summary.md` |
-| `<record>/audit/*.md` shards | Archive — do NOT commit to app repo | Compliance archive |
-| Stage question files | Discard | — |
-| `<record>/aidlc-state.md` | Discard | — |
 | Application / infrastructure code | Already committed | — |
 
 ## 7. Workflow Footprint

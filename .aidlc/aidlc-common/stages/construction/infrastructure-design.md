@@ -66,7 +66,7 @@ outputs: "infrastructure-specification.md (deployment + services + shared, tabul
 
 ## Constraints
 
-This is a design stage — artifacts describe what infrastructure is needed and why, not implementation-ready code. Complete IaC (CDK constructs, Terraform modules, CloudFormation), full Lambda handlers, and IAM policy documents belong in code-generation. Limit code to short illustrative snippets (pseudocode or interface-level, ≤15 lines) that clarify a design decision.
+This is a design stage — artifacts describe what infrastructure is needed and why, not implementation-ready code. Complete IaC (CDK constructs, Terraform modules, CloudFormation), full Lambda handlers, and IAM policy documents belong in code-generation, which runs after this stage in every scope that runs it (including `infra`) and writes them under Plan Approval. Limit code to short illustrative snippets (pseudocode or interface-level, ≤15 lines) that clarify a design decision.
 
 ## Steps
 
@@ -111,7 +111,7 @@ Focus areas:
 
 ### Step 3: Collect and Analyze Answers
 
-Collect answers following stage-protocol.md §3 question flow (offer interaction mode choice, collect answers, write back to file). After collecting answers, perform MANDATORY ambiguity analysis:
+Collect answers following stage-protocol.md §3 question flow (collect answers, write back to file). After collecting answers, perform MANDATORY ambiguity analysis:
 - Identify vague answers ("cloud-based", "auto-scale", "standard monitoring")
 - Check for contradictions between answers
 - Flag missing details needed for artifact generation
@@ -153,7 +153,7 @@ Generate the following in `<record>/construction/{unit-name}/infrastructure-desi
 
 Create
 `<record>/construction/{unit-name}/infrastructure-design/traceability.json` by running
-`bun .aidlc/tools/aidlc.ts engine sensor-traceability --stage infrastructure-design --output-path <that path> --write-upstream`:
+`aidlc engine sensor-traceability --stage infrastructure-design --output-path <that path> --write-upstream`:
 it lists every `NFRx.y` of this Unit's NFR design (if NFR Design did not run,
 of NFR Requirements; if NFR Requirements did not run, every `NFRn`
 Requirements Analysis recorded), each with a `GAP` row. Map each design decision
@@ -175,7 +175,7 @@ mark one that needs none `N/A` with the reason:
 ### Step 6: Completion Handoff
 
 Hand completion to `stage-protocol.md` via
-`bun .aidlc/tools/aidlc.ts engine orchestrate report --stage infrastructure-design --result <outcome>`.
+`aidlc engine orchestrate report --stage infrastructure-design --result <outcome>`.
 That `report` call owns every lifecycle transition and advancement; never perform one in prose, and never narrate this bookkeeping to the user.
 
 ### Step 7: Completion

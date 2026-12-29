@@ -144,6 +144,14 @@ Working, Walking Skeleton, Testing Posture, Deployment, and Code Style.
   sections as suggested answers.
 - **Re-run:** show the matching `memory/team.md` content as the default.
 
+The Way of Working answer settles the one branch the team's work and AI-DLC's
+records merge into (Step 5): the branch the person keeps those records on, even
+when that branch is later merged into `main`. When nothing names one, it is the
+branch `memory/org.md` names. Ask which only when one answer names two branches
+and you cannot tell which. When the answer also says how changes reach that
+branch, by pull request (a merge request on GitLab) or by pushing to it
+directly, Step 5 records which.
+
 The `memory/*.md` sections you draw the suggested answers from are written for
 this framework's own resolution rules, so they carry vocabulary the person
 answering has no reason to know. Two obligations follow, and they apply to the
@@ -161,10 +169,6 @@ question text as much as to the options:
   version that runs the whole way through, built first to prove the pieces
   connect before the real features go in."** and offer the yes/no choice
   beneath it. Later mentions need no gloss.
-
-Log every interview question with `aidlc-log.ts decision` before presenting it
-and every interview answer with `aidlc-log.ts answer` after the response,
-following the standard non-gate question flow.
 
 ### Step 5: Lead Integration
 
@@ -186,9 +190,18 @@ four declared artifacts:
    before implementation with lower-level unit tests after implementation).
    Keep coverage, tooling, test-type, and scope notes as additional bullets;
    they do not replace the two structured fields.
+
+   `## Way of Working` MUST include `- **Integration branch**: <branch>`: the
+   branch Step 4 settled, as git names it and nothing else (for example `main`).
+   When Step 4's answer said how changes reach that branch, it also includes
+   `- **Changes reach main**: by pull request` or
+   `- **Changes reach main**: by direct push`; otherwise it leaves that line
+   out. On a re-run whose `memory/team.md` says either only in a sentence, write
+   what that sentence means.
 2. **discovered-rules.md** - `## Mandated` rules in `ALWAYS ...` form and
    `## Forbidden` rules in `NEVER ...` form, only for human-stated hard
-   constraints.
+   constraints. Each rule is one list item (`- ALWAYS ...`); a heading with no
+   rule holds no list item, only `None.`
 3. **evidence.md** - what each participant inspected or inferred, the
    interview decisions, and any unresolved uncertainty.
 4. **practices-discovery-timestamp.md** - one line:
@@ -197,9 +210,9 @@ four declared artifacts:
 After integration, emit `PRACTICES_DISCOVERED`:
 
 ```bash
-bun .aidlc/tools/aidlc.ts engine state practices-event \
+aidlc engine state practices-event \
   --type discovered \
-  --field "Sources Scanned: <list>" \
+  --field 'Sources Scanned: <list>' \
   --field "Drafts: team-practices.md, discovered-rules.md"
 ```
 
@@ -208,7 +221,7 @@ bun .aidlc/tools/aidlc.ts engine state practices-event \
 Run the section 13 learnings ritual only when `directive.protocol_modules` lists `learnings`, then follow the affirmation gate below. When the module is absent, go directly to that gate:
 
 1. Open the gate before the question:
-   `bun .aidlc/tools/aidlc.ts engine orchestrate report --stage
+   `aidlc engine orchestrate report --stage
    practices-discovery --result awaiting-approval`.
 2. Do not log the affirmation gate with `aidlc-log.ts decision` or
    `aidlc-log.ts answer`; the lifecycle `report` calls own its audit events.
@@ -236,10 +249,10 @@ Run the section 13 learnings ritual only when `directive.protocol_modules` lists
 The orchestrator does not edit active-space memory directly. Run:
 
 ```bash
-bun .aidlc/tools/aidlc.ts engine state practices-promote \
+aidlc engine state practices-promote \
   --team-practices <record>/inception/practices-discovery/team-practices.md \
   --discovered-rules <record>/inception/practices-discovery/discovered-rules.md \
-  --affirming-user "<user>"
+  --affirming-user '<user>'
 ```
 
 The subcommand resolves the active space and:
@@ -264,7 +277,7 @@ After Step 7 prints `{"emitted":"PRACTICES_AFFIRMED",...}` and exits 0:
 
 1. Do not emit `PRACTICES_AFFIRMED` again.
 2. Commit the held approval:
-   `bun .aidlc/tools/aidlc.ts engine orchestrate report --stage
+   `aidlc engine orchestrate report --stage
    practices-discovery --result approved --user-input "Approve"`.
 
 Use the stage-protocol.md completion template:

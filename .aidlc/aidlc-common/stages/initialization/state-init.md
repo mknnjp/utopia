@@ -49,15 +49,15 @@ from the compiled stage graph and scope grid:
   single-line preview to the state `Project` field
 - Project type (greenfield/brownfield from workspace-detection)
 - Workspace state (languages, frameworks, build system from workspace-detection)
-- Start date: the time `bun .aidlc/tools/aidlc.ts engine now` prints
+- Start date: the time `aidlc engine now` prints
 - Scope configuration (stages to execute/skip per scope routing)
 - Full stage progress checkboxes (all stages, with INITIALIZATION stages marked [x] for workspace-scaffold, workspace-detection)
 - Mark state-init as `[-]` in progress
 - Total Stages: count EXECUTE stages only (not SKIP). Authoritative counts come
   from the compiled scope grid (`.aidlc/tools/data/scope-grid.json`),
   transposed from each stage's `scopes:` frontmatter. Run
-  `bun .aidlc/tools/aidlc.ts engine gen scope-table` for the live scope
-  counts and `bun .aidlc/tools/aidlc.ts engine gen stage-table` for the
+  `aidlc engine gen scope-table` for the live scope
+  counts and `aidlc engine gen stage-table` for the
   live compiled stage list.
 - Completed: set to number of completed INITIALIZATION stages (typically 3)
 - In Progress: set to first post-initialization stage name
@@ -65,12 +65,15 @@ from the compiled stage graph and scope grid:
 
 ### Step 3: Determine Routing
 
-Based on project type:
-- **Brownfield** → First post-initialization stage: reverse-engineering (Inception)
-- **Greenfield** → First post-initialization stage: requirements-analysis (Inception), skip reverse-engineering
+The first post-initialization stage is the first stage after Initialization,
+in stage order, that the work's plan runs (the scope's row in the compiled
+scope grid, or the plan composed for the work), with reverse-engineering
+skipped on a greenfield project; when the plan runs none, it is
+intent-capture. On a shipped scope's own row that is intent-capture where the
+scope runs Ideation, and a stage in Inception otherwise.
 
 Update aidlc-state.md with the routing decision:
-- Set `Stages to Execute` and `Stages to Skip` based on scope + project type
+- Set `Stages to Execute` and `Stages to Skip` from the work's plan + project type
 - Mark reverse-engineering as SKIP for greenfield projects
 
 ### Step 4: Finalize State
@@ -81,7 +84,7 @@ Update aidlc-state.md with the routing decision:
 - Do NOT continue to the Ideation phase
 
 **If invoked from workflow start:**
-- Set Lifecycle Phase to the first post-initialization phase (IDEATION or INCEPTION depending on scope)
+- Set Lifecycle Phase to the phase of the first post-initialization stage
 - Set Current Stage to the first post-initialization stage
 
 ### Step 5: Update State and Audit

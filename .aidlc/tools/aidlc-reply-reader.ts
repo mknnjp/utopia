@@ -33,6 +33,30 @@ export function stripRecommendedDecorator(text: string): string {
   return text.replace(RECOMMENDED_DECORATOR_RE, "").trim();
 }
 
+// The choices a question's labels mark as the agent's recommendation, with the
+// mark cut, in order: what the record keeps as `Recommended` so a report can
+// say whether the person followed it. A label that is only the mark names no
+// choice.
+export function recommendedChoices(labels: readonly string[]): string[] {
+  return labels.filter((label) => RECOMMENDED_DECORATOR_RE.test(label))
+    .map((label) => stripRecommendedDecorator(label))
+    .filter((choice) => choice !== "");
+}
+
+/**
+ * The choices a question's Options field (or the `--options` it was logged
+ * with, its `--option` choices joined in) lists, in order and trimmed. A list that starts with `|` separates
+ * its choices with `|`, so a choice may hold a comma ("|Refuse it, with a
+ * message|Save it as Untitled"); any other list is split on commas, as every
+ * list was written before, and a `|` inside it is part of its choice ("Use
+ * string | null"). Empty pieces are kept for the callers that number them; the
+ * one owner of the grammar.
+ */
+export function optionsList(text: string | null | undefined): string[] {
+  const value = (text ?? "").trimStart();
+  return (value.startsWith("|") ? value.slice(1).split("|") : value.split(",")).map((option) => option.trim());
+}
+
 const RECEIVED_REPLY_DISPLAY_LIMIT = 120;
 export function formatReceivedReply(text: string | undefined | null): string {
   const normalized = (text ?? "").trim().replace(/\s+/g, " ") || "(empty)";
@@ -159,5 +183,32 @@ export function aidlcEntryWords(prompt: string): string | null {
   const text = prompt.trim();
   const entry = /^[/$]aidlc(?:\s+|$)/i.exec(text);
   return entry === null ? null : text.slice(entry[0].length).trim();
+}
+
+// What a shortcut's line stands for as an `/aidlc` line: `/aidlc-compose <rest>`
+// is `compose <rest>`, `/aidlc-init <rest>` is `--new-intent <rest>`, and
+// `/aidlc-<name> <rest>` is `--scope <name> <rest>` when isPlan(name), the
+// arguments that shortcut's generated file runs (aidlc-runner-gen.ts). The name
+// is read as typed. Null for any other prompt, `/aidlc` included, and for a
+// shortcut typed as `$aidlc-<name>` (Codex's form).
+export function shortcutEntryWords(prompt: string, isPlan: (name: string) => boolean): string | null {
+  const text = prompt.trim();
+  const entry = /^\/aidlc-(\S+)(?:\s+|$)/i.exec(text);
+  if (entry === null) return null;
+  const name = entry[1];
+  const args = name === "compose" ? "compose" : name === "init" ? "--new-intent" : isPlan(name) ? `--scope ${name}` : null;
+  const rest = text.slice(entry[0].length).trim();
+  return args === null ? null : rest === "" ? args : `${args} ${rest}`;
+}
+
+// A gap typed between two of the person's words as their request keeps it: the
+// spaces, tabs and line breaks typed, a Windows or older Mac line ending as one
+// line break, and beside a line break any other space (a no-break space
+// indenting a pasted list) as a plain one. Null for a gap with no line break
+// that holds any other space, which stays one plain space, as the split hands
+// it on.
+export function typedWordGap(gap: string): string | null {
+  if (!/^[ \t]+$/.test(gap) && !(/^\s+$/.test(gap) && /[\r\n]/.test(gap))) return null;
+  return gap.replace(/\r\n?/g, "\n").replace(/[^\S\n\t ]/g, " ");
 }
 export const SUMMARY_CONFIRMATION_CHOICES = ["Looks correct", "Request changes"] as const;

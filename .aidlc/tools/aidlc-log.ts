@@ -6,14 +6,39 @@
 // (the §12a reviewer step). Orchestrator-callable; state tool doesn't own these
 // because they fire per-question / per-review, not per state transition.
 
-import { otherWorkNote, reviewRequestNote, reviewVerdictNote } from "./aidlc-directive.ts";
+import { reviewedSourceMoved } from "./aidlc-swarm-source.ts";
+import { constructionPolicyRecovery } from "./aidlc-guard-operation.ts";
+import { projectDirFlag, settleClaudeTurnsFirst } from "./aidlc-claude-turn-pending.ts";
+import { CHANGE_NOTICES_NOTE, otherWorkNote, reviewRequestNote, reviewVerdictNote } from "./aidlc-directive.ts";
+import {
+  CHOOSE_FOR_ME_FIRST_LINE,
+  CHOOSE_FOR_ME_PICKS_LINE,
+  chooseForMeCommands,
+  choicesOnTheWay,
+  chosenForYouLine,
+  isChosenForYouLine,
+  OFFERED_ANSWER_MODES,
+  questionOpenForWay,
+  recommendedAnswerSetting,
+} from "./aidlc-answer-mode.ts";
+import { kiroLeadRulesBrief, leadRulesBriefLine } from "./aidlc-steering.ts";
+import { stageLabel } from "./aidlc-validity.ts";
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync } from "node:fs";
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appendAuditEntry, appendAuditEntryUnlocked } from "./aidlc-audit.ts";
-import { prepareReviewCopy, removeReviewCopy } from "./aidlc-kiro-review-copy.ts";
+import { prepareReviewCopy, removeReviewCopy, sweepReviewCopies } from "./aidlc-kiro-review-copy.ts";
+import {
+  askedQuestionFields,
+  commandChat,
+  latestAskedQuestion,
+  QUESTION_ID_FIELD,
+  questionEntryDigests,
+  questionShows,
+  shownOnlyInOtherChats,
+} from "./aidlc-questions.ts";
 import {
   chatsSince,
   latestMessage,
@@ -22,6 +47,8 @@ import {
   messageBeforeJoining,
   proveMessage,
   readMessage,
+  REQUEST_MAX_BYTES,
+  requestMessageStep,
   type StoredMessage,
   SUMMARY_CHANGES_QUESTION,
 } from "./aidlc-message-store.ts";
@@ -66,6 +93,9 @@ import {
   verificationCommandDetails,
   readVerificationCommandFile,
   readAnswerTextFile,
+  REQUEST_TEXT_DIR,
+  REQUEST_TEXT_DIRS,
+  isReadOnlyEngineProbe,
   protectedQuestionRelativePath,
   mintProtectedQuestion,
   protectedTargetDigest,
@@ -76,6 +106,8 @@ import {
   requireProtectedResponse,
   consumeProtectedQuestion,
   withdrawProtectedQuestions,
+  addPendingPersonLines,
+  pendingPersonLines,
   resolveInvokingSessionId,
   resolveSessionIdFromAncestry,
   runtimeSessionHint,
@@ -85,7 +117,6 @@ import {
   verificationCommandRecovery,
   validConstructionPolicyChange,
   CONSTRUCTION_POLICY_CHECKPOINT,
-  CONSTRUCTION_POLICY_RECOVERY,
   checkSummaryConfirmationEvidence,
   claimAttemptFields,
   clearSummaryAuthorization,
@@ -127,6 +158,15 @@ import {
   isReplyTurn,
   isAutonomousConstructionDecision,
   legacyReviewAppendixEchoFields,
+  isTeamUnitOwnership,
+  currentUnitLifecycleRows,
+  hookChildEnv,
+  ROUTE_CHECK_ENV,
+  guardRefusalApprovalToken,
+  guardRefusalPath,
+  guardRefusalResetToken,
+  readGuardRefusalRecord,
+  unitMajorLifecycleMode,
   isAutonomousSwarmStage,
   unitOpenCheckpoints,
   waveEligible,
@@ -136,11 +176,13 @@ import {
   ANSWER_MODE_QUESTION_KIND,
   LEARNINGS_NOTE_QUESTION_KIND,
   QUESTION_KIND_FIELD,
+  BLOCKING_SENSOR_OVERRIDE_DECISION,
   answerModeFromReply,
   isAnswerModeDecision,
   offeredChoiceLabel,
   ASSUMPTION_CONFIRMATION_QUESTION_KIND,
   openDecisionBlock,
+  openDecisionMenu,
   isoTimestamp,
   latestPipelineLinkArtifactMtime,
   parseCheckboxes,
@@ -161,10 +203,10 @@ import {
   MESSAGE_SPENDING_EVENTS,
   readAuditShardEvents,
   backgroundAgentOutSince,
-  isRequestTurn,
   CONFIG_KEYS,
   latestReplyAfter,
   repliesAfter,
+  messageRetryStep,
   personsGateReply,
   settingsBesideDecision,
   personRepliedSinceGateShown,
@@ -238,6 +280,8 @@ import {
   summaryQuestionFileRelative,
   SUMMARY_CONFIRMATION_CHECKPOINT,
   SUMMARY_CONFIRMATION_HASH_SCOPE,
+  summaryAuthorizationThisAttempt,
+  readSummaryAuthorization,
   summaryConfirmationAnswer,
   summaryConfirmationContentHash,
   singleStageAttemptIsOpen,
@@ -256,6 +300,7 @@ import {
   writeBaselineSourceSnapshot,
   writeUnitSourceSnapshot,
   writeWorkspaceSourceSnapshot,
+  readWorkspaceSourceSnapshot,
   otherOpenWorkClaims,
   PLAN_APPROVAL_ASKED_BY_ENGINE,
   planApprovalAskIsOpen,
@@ -282,6 +327,7 @@ import {
   renderReadableReviewCopy,
 } from "./aidlc-review-brief.js";
 import {
+  approvedPlanChangeReviewLine,
   codeGenerationPlanApprovalQuestionEvidence,
   type CodeGenerationTarget,
   notePlanApprovalOverrideOffered,
@@ -302,10 +348,17 @@ import {
   recordPlanApprovalOverrideReceipt,
   recordPlanApprovalReceipt,
   recordPlanApprovalLegacyRecoveryAnswer,
+  REVIEW_TESTING_CONTRACT_FIELD,
+  reviewedTestingContract,
 } from "./aidlc-testing-posture.js";
-import { aidlcDispatcherInvocation, aidlcEngineCommand, entrySkillInvocation, quoteCommandArgument, swarmUnitTestCommand } from "./aidlc-runtime-paths.ts";
+import { aidlcDispatcherInvocation, aidlcEngineCommand, aidlcToolInvocation, bunLaunchFlags, compiledExecutable, entrySkillInvocation, quoteCommandArgument, swarmUnitTestCommand } from "./aidlc-runtime-paths.ts";
+import { DEFAULT_SUBPROCESS_TIMEOUT_MS } from "./aidlc-runtime-budget.ts";
+import { chatTookStepHere } from "./aidlc-record-core.ts";
+import { namesRepoOfItsOwn, ownRepoStep, unitPastCodeGeneration } from "./aidlc-unit-teams.ts";
+import { personGitNameField } from "./aidlc-git-name.ts";
 import {
   APPROVAL_GATE_CHOICES,
+  recommendedChoices,
   SUMMARY_CONFIRMATION_CHOICES,
 } from "./aidlc-reply-reader.ts";
 
@@ -318,20 +371,30 @@ const DECISION_CHECKPOINTS: readonly string[] = [
 // recorded here.
 const ANSWER_CHECKPOINTS: readonly string[] = [...DECISION_CHECKPOINTS, "guard-recovery"];
 
-// A manifest that names a repo the piece of work does not record is not a
-// manifest to rewrite: the code was written where the person put it, so the
-// way on is to record that repo (`intent add-repo` says what that means for
-// the plan). Any other invalid manifest is the agent's to write properly.
+// Why a Unit's source manifest is refused, with the way on for each. A repo
+// the piece of work does not record keeps its files where the code was
+// written: the work records it (`intent add-repo` says what that means for the
+// plan), or, for a repository of its own in work that records no repos from
+// here, the manifest names its files as the review reads them. Any other
+// invalid manifest is the agent's to write properly.
 function unitManifestRefusal(
+  pd: string,
   unit: string,
   manifestPath: string,
-  manifest: { reason: string; unrecordedRepo?: string },
+  manifest: { reason: string; unrecordedRepo?: string; projectSubmodule?: string },
   rewrite: string,
 ): string {
+  // The reason names the person's question and the way on for each answer.
+  if (manifest.projectSubmodule !== undefined) {
+    return `unit "${unit}"'s source manifest at ${manifestPath}: ${manifest.reason}. Then request the review again.`;
+  }
   if (manifest.unrecordedRepo !== undefined) {
     const repo = manifest.unrecordedRepo;
+    // Work that records no repo from here: the step that has the review cover
+    // that code where it is, never the add it refuses, and nothing asked.
+    if (namesRepoOfItsOwn(pd, repo)) return ownRepoStep(pd, unit, repo, "review");
     return `unit "${unit}"'s source manifest at ${manifestPath} names repo ${JSON.stringify(repo)}, which this piece of work does not record. ` +
-      `Run \`${aidlcDispatcherInvocation(`intent add-repo ${quoteCommandArgument(repo)} --reason "<why this work changes it>"`)}\` and say the line it prints once, ` +
+      `Run \`${aidlcDispatcherInvocation(`intent add-repo ${quoteCommandArgument(repo)} --reason '<why this work changes it>'`)}\` and say the line it prints once, ` +
       "then request the review again. Do not rewrite the manifest to drop a repo the code was written in.";
   }
   return `unit "${unit}" has no valid source manifest at ${manifestPath} (${manifest.reason}). ${rewrite}`;
@@ -402,6 +465,10 @@ function emitAudit(
 let recordedRow = false;
 let rowEndsTurn = false;
 let stageWorkRow = true;
+// An answer's --request-file goes once the answer is taken, row or not (the
+// recovery and Plan Approval answers keep their own records); a refusal exits
+// first and leaves it for the same command.
+let spendRequestFile = (): void => {};
 
 // --- Flag parsing ---
 
@@ -415,7 +482,7 @@ function parseFlags(
     const a = args[i];
     if (a.startsWith("--")) {
       if (a === "--single" || a === "--retry-pending" || a === "--stage-level" || a === "--park" || a === "--person-asked" ||
-        a === "--ends-turn") {
+        a === "--ends-turn" || a === "--later-stages") {
         flags[a.slice(2)] = "true";
         continue;
       }
@@ -494,7 +561,7 @@ function refuseSplitValues(subcommand: "decision" | "answer", rawArgs: string[])
       if (first === null && open !== null && open.words.length > 0) first = open;
       open = null;
       const valueless = a === "--single" || a === "--retry-pending" || a === "--stage-level" || a === "--park" ||
-        a === "--ends-turn";
+        a === "--ends-turn" || a === "--later-stages";
       const next = rawArgs[i + 1];
       if (valueless || next === undefined || (next.startsWith("--") && a !== "--project-dir")) continue;
       open = { flag: a, value: next, words: [] };
@@ -573,6 +640,8 @@ const LOG_INTERACTION_OPTIONS = [
 ];
 const DECISION_OPTIONS: ReadonlySet<string> = new Set([
   ...LOG_INTERACTION_OPTIONS,
+  "--option",
+  "--options-file",
   "--decision",
   "--decision-file",
   "--rationale",
@@ -584,25 +653,16 @@ const DECISION_OPTIONS: ReadonlySet<string> = new Set([
 // --on-instruction: a stage question the person left to the agent, with
 // --message naming the message that left it.
 // --ends-turn: their reply also asked something, which the agent answers.
+// --later-stages: their words leave the later stages' questions to the agent
+// too, so the "Use your recommendations" label records the lasting way.
+// --request-file: the answer's words in the file `next --request-file` reads.
 // The `config set` keys: a setting the same reply asked for, beside an Approve
 // Plan (settingsBesideDecision).
 const ANSWER_OPTIONS: ReadonlySet<string> = new Set([
   ...LOG_INTERACTION_OPTIONS, "--details", "--units", "--reason", "--park", "--on-instruction",
-  "--details-file", "--on-instruction-file", "--ends-turn", ...CONFIG_KEYS.map((key) => `--${key}`),
+  "--details-file", "--on-instruction-file", "--request-file", "--ends-turn", "--later-stages",
+  ...CONFIG_KEYS.map((key) => `--${key}`),
 ]);
-
-// The person has said something in this piece of work: a turn that can carry a
-// request, or the request that started it. Their handing a choice over can
-// come before the question, so the words are what the record keeps.
-function personSpokeInThisWork(pd: string): boolean {
-  try {
-    return readAuditShardEvents(pd).some((row) =>
-      isRequestTurn(row) ||
-      (row.event === "WORKFLOW_STARTED" && (auditBlockField(row.block, "Request") ?? "").trim() !== ""));
-  } catch {
-    return false;
-  }
-}
 
 function verificationCommandFromFlags(pd: string, flags: Record<string, string>) {
   if ((flags.command !== undefined) === (flags["command-file"] !== undefined)) {
@@ -825,8 +885,13 @@ function handlePlanApprovalBatch(
   try {
     withAuditLock(pd, () => {
       if (action === "decision") {
+        let questionId = "";
         const challenge = recordPlanApprovalBatchChallenge(pd, flags["batch-file"], session, (batch) => {
           withdrawProtectedQuestions(pd, session);
+          const asked = askedQuestionFields(pd, {
+            type: "plan-approval", shows: questionShows([batch.bindingSha256]), chat: session,
+          });
+          questionId = asked[QUESTION_ID_FIELD];
           emitAudit(pd, "DECISION_RECORDED", {
             Stage: flags.stage,
             Checkpoint: PLAN_APPROVAL_CHECKPOINT,
@@ -837,12 +902,14 @@ function handlePlanApprovalBatch(
             Units: batch.members.map((member) => member.unit).join(", "),
             "Batch Binding SHA-256": batch.bindingSha256,
             "Batch Members": JSON.stringify(batch.members),
+            ...asked,
           });
         });
         console.log(JSON.stringify({
           emitted: "DECISION_RECORDED",
           checkpoint: "plan-approval",
           stage: flags.stage,
+          ...(questionId ? { question_id: questionId } : {}),
           batch: challenge.batch,
           options: challenge.options,
           challengeId: challenge.challengeId,
@@ -882,7 +949,7 @@ function handlePlanApprovalBatch(
 // `--session` is only an override, so the agent never hunts for a session id.
 function constructionPolicyFields(pd: string, flags: Record<string, string>): Record<string, string> {
   if (!validConstructionPolicyChange(flags.field, flags.value)) {
-    error("Construction policy requires a valid --field and --value: Construction Checkpoints (enabled|disabled), Construction Execution (serial|swarm), or Construction Iteration (unit-major|stage-major). " + CONSTRUCTION_POLICY_RECOVERY);
+    error("Construction policy requires a valid --field and --value: Construction Checkpoints (enabled|disabled), Construction Execution (serial|swarm), or Construction Iteration (unit-major|stage-major). " + constructionPolicyRecovery());
   }
   if (flags.single !== undefined || flags.unit !== undefined) {
     error("Construction policy applies to the whole intent; omit --single and --unit.");
@@ -898,7 +965,7 @@ function constructionPolicyFields(pd: string, flags: Record<string, string>): Re
   if (!session) {
     error(
       "Could not tell which session this is. Run the command again with --session set to the Runtime Session " +
-        "shown in this session's AI-DLC context. " + CONSTRUCTION_POLICY_RECOVERY,
+        "shown in this session's AI-DLC context. " + constructionPolicyRecovery(),
     );
   }
   return { Checkpoint: CONSTRUCTION_POLICY_CHECKPOINT, Field: flags.field, Value: flags.value, Session: session };
@@ -966,6 +1033,98 @@ function revisedSummaryNote(
 // question the gate never counts, so the stage would refuse for good with
 // SUMMARY_RECEIPT_MISSING. When the call is plainly the summary (its two
 // choices) on a stage that owes one, refuse it and name the command that counts.
+// The questions file with its summary answer line put back to `[Answer]:
+// Looks correct`, every other byte as it was (line endings included): a chat
+// still showing the summary wrote over (or blanked) a confirmation another chat
+// already recorded, before the engine could say the stage was done. The one
+// summary reader (summaryConfirmationAnswer) says which `[Answer]:` line is the
+// summary's. Null when the section holds no single answer, or it reads Looks
+// correct.
+function summaryAnswerPutBack(content: string): string | null {
+  const answer = summaryConfirmationAnswer(content);
+  if (answer === null || answer === "Looks correct") return null;
+  const parts = content.split(/(\r\n|\r|\n)/);
+  for (let at = parts.length - 1; at >= 0; at -= 1) {
+    if (!/^(?:\uFEFF)?\[Answer\]:/.test(parts[at])) continue;
+    const candidate = [...parts];
+    candidate[at] = `${parts[at].startsWith("\uFEFF") ? "\uFEFF" : ""}[Answer]: Looks correct`;
+    const putBack = candidate.join("");
+    if (summaryConfirmationAnswer(putBack) === "Looks correct") return putBack;
+  }
+  return null;
+}
+
+// The positive summary confirmation this questions file stands on: the
+// stage's own for this attempt, or the Unit's.
+function summaryConfirmedOnRecord(pd: string, stage: string, unit: string | null, questions: string): boolean {
+  const authorization = unit === null ? summaryAuthorizationThisAttempt(pd, stage) : readSummaryAuthorization(pd, stage, unit);
+  return authorization !== null && authorization.choice === "Looks correct" &&
+    authorization.questions_file.replaceAll("\\", "/") === questions;
+}
+
+// A stage's own question asked or answered while its gate waits (a chat that
+// was still showing it when another chat finished the stage): the stage is
+// done, so the step is that gate, shown with `next`, the documents as they are,
+// and nothing is recorded. The summary is closed once the gate opens, whichever
+// chat asks; the stage's other questions only in a chat that never saw the
+// gate, opened in another chat of this clone (shownOnlyInOtherChats), since a
+// chat at its own gate may still ask the person something about it. The
+// summary's answer line the chat wrote over or blanked first (the stage
+// protocol has it written before it is recorded) is put back as confirmed, so
+// the gate's own check finds the file as the other chat left it. True when it
+// printed the step.
+function stageWaitsAtItsGate(flags: Record<string, string>, verb: "decision" | "answer"): boolean {
+  if (flags.single !== undefined) return false;
+  // A Unit's own question at the stage's gate (Construction stage by stage):
+  // the Unit's summary and documents are done too.
+  const unit = flags.unit ?? null;
+  if (flags.checkpoint !== undefined && flags.checkpoint !== "summary-confirmation") return false;
+  const stage = flags.stage;
+  const pd = resolveActiveProjectDir(projectDir, stage);
+  let content: string;
+  try {
+    content = readFileSync(stateFilePath(pd), "utf-8");
+  } catch {
+    return false;
+  }
+  if (getField(content, "Current Stage")?.trim() !== stage) return false;
+  if (getField(content, "Construction Autonomy Mode")?.trim() === "autonomous") return false;
+  if (stageBox(content, stage) !== "awaiting-approval") return false;
+  // Unit by Unit, a Unit the person asked to change is redone while the
+  // stage's box stays at its gate, and its summary is asked again: only built
+  // stage by stage is a Unit's question at that gate a late one.
+  if (unit !== null && getField(content, "Construction Iteration")?.trim() === "unit-major") return false;
+  const gate = latestAskedQuestion(pd, { event: "STAGE_AWAITING_APPROVAL", type: "gate", stage });
+  const elsewhere = gate !== null && shownOnlyInOtherChats(pd, gate.id, commandChat(pd));
+  if (flags.checkpoint === undefined && !elsewhere) return false;
+  const node = loadStageGraphAll().find((entry) => entry.slug === stage);
+  const questions = node ? summaryQuestionFileRelative(pd, node, content, unit) : null;
+  // Only a confirmation on record for this attempt is put back: a summary the
+  // person asked to change, with summary confirmation off since, stays as it is.
+  if (questions !== null && summaryConfirmedOnRecord(pd, stage, unit, questions)) {
+    try {
+      const path = resolve(pd, questions);
+      const putBack = summaryAnswerPutBack(readFileSync(path, "utf-8"));
+      if (putBack !== null) writeFileAtomic(path, putBack);
+    } catch {
+      // The gate's own check says what is wrong with the file.
+    }
+  }
+  const next = aidlcDispatcherInvocation("orchestrate next");
+  const waits = `Stage "${stage}" is finished and waiting for the person's approval` +
+    `${elsewhere ? ", opened in another chat," : ""} with its documents as they are, so nothing was recorded`;
+  const change = `When it asked for a change, run \`${requestChangesReportCommand(pd, stage, flags.unit)}\` and ` +
+    "follow what it returns: their messages go on the record as what should change.";
+  const message = verb === "decision"
+    ? `${waits}: there is no question of it to ask now. When the person's last reply asked for nothing to change, ` +
+      `run \`${next}\` and show the gate it returns. ${change}`
+    : `${waits}: ${flags.checkpoint === undefined ? "its questions were answered" : "its summary was confirmed"} ` +
+      "before its documents were written. When the person's reply confirmed or answered it, it decides nothing at " +
+      `the gate: run \`${next}\` and show the gate it returns. ${change}`;
+  console.log(JSON.stringify({ recorded: null, message }));
+  return true;
+}
+
 function refusePlainSummaryConfirmation(flags: Record<string, string>, verb: "decision" | "answer"): void {
   if (flags.checkpoint !== undefined) return;
   // An answer names a summary choice by its label, with what to change after it.
@@ -985,6 +1144,16 @@ function refusePlainSummaryConfirmation(flags: Record<string, string>, verb: "de
   const content = existsSync(stateFilePath(pd)) ? readFileSync(stateFilePath(pd), "utf-8") : null;
   if (!summaryConfirmationOwed(stage, { stateContent: content })) return;
   if (verb === "answer" && asked === null) return;
+  // The summary's question stays the stage's latest one after it is answered.
+  // Once the gate's own check holds the person's confirmation for the questions
+  // file as it stands, an answer that names neither summary choice is another
+  // question's; one that names a choice is led on as before, and so is any
+  // answer in an isolated run, whose check binds its own run.
+  if (verb === "answer" && flags.single === undefined && summaryReply === null &&
+    !isSummaryConfirmationChoice(flags.details)) {
+    const held = checkSummaryConfirmationEvidence(pd, stage, { stateContent: content, unit: flags.unit, confirmationOnly: true });
+    if (held.ok && held.required && held.acceptedChanges === undefined) return;
+  }
   // A change request that says what to change keeps what they asked for, so
   // nobody asks "What should change?" again. The command renderer quotes it for
   // the shell; line breaks become spaces. A summary asked in the plain form is
@@ -1101,8 +1270,26 @@ function keptMessageRefusal(pd: string): string | null {
     `--message ${latest.id}; do not ask them again.` + (missed === "" ? "" : ` If no message of theirs answers it:${missed}`);
 }
 
+// Choices written in the grammar optionsList reads: the `|` form when one holds
+// a comma, else commas. The one writer of that list form here.
+function optionsText(choices: readonly string[]): string {
+  return choices.some((choice) => choice.includes(",")) ? `|${choices.join("|")}` : choices.join(",");
+}
+
+// A question's choices given one --option each, so a choice may hold a comma
+// with no separator on the command line for a shell to read: they join any
+// --options list in the grammar optionsList reads.
+function withEachOption(args: string[], flags: Record<string, string>): void {
+  const each: string[] = [];
+  for (let i = 0; i < args.length - 1; i++) if (args[i] === "--option") each.push(args[++i]);
+  delete flags.option;
+  if (each.length === 0) return;
+  flags.options = optionsText([...(flags.options === undefined ? [] : optionsList(flags.options)), ...each]);
+}
+
 function handleDecision(args: string[]): void {
   const { flags } = parseFlags(args);
+  withEachOption(args, flags);
   if (!flags.stage) error("Missing --stage <slug>");
   // A question holding the person's words arrives in a file the agent wrote, as
   // an answer's text does, so no shell reads it on the way.
@@ -1115,9 +1302,23 @@ function handleDecision(args: string[]): void {
     }
   }
   if (!flags.decision) error("Missing --decision <text> (or --decision-file <file>)");
+  // A question's choices that hold a $ or a backtick arrive one a line in a file
+  // the agent wrote, as the question's text does, so no shell reads them.
+  if (flags["options-file"] !== undefined) {
+    let lines: string[] = [];
+    try {
+      lines = readAnswerTextFile(resolveActiveProjectDir(projectDir, flags.stage), flags["options-file"])
+        .split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    } catch (err) {
+      error(errorMessage(err));
+    }
+    delete flags["options-file"];
+    withEachOption(lines.flatMap((choice) => ["--option", choice]), flags);
+  }
   if (flags.checkpoint !== undefined && !DECISION_CHECKPOINTS.includes(flags.checkpoint)) {
     error(unknownCheckpointMessage(flags.checkpoint, DECISION_CHECKPOINTS));
   }
+  if (stageWaitsAtItsGate(flags, "decision")) return;
   refusePlainSummaryConfirmation(flags, "decision");
   const pd = resolveActiveProjectDir(projectDir, flags.stage);
   if (flags.checkpoint === "plan-approval" && planApprovalAskIsOpen(pd)) {
@@ -1144,6 +1345,9 @@ function handleDecision(args: string[]): void {
     return;
   }
   if (flags.unit) validateLiveUnitScope(pd, flags.unit);
+  if (flags.unit) {
+    refuseWithoutUnitStart(pd, flags.stage, flags.unit, flags.single === "true", "record this question", error);
+  }
   const summaryEvidence =
     flags.checkpoint === "summary-confirmation"
       ? summaryQuestionEvidence(pd, flags, "")
@@ -1185,6 +1389,8 @@ function handleDecision(args: string[]): void {
           )
         ? "[protected exact choices]"
         : flags.options;
+    const recommended = recommendedChoices(optionsList(fields.Options));
+    if (recommended.length > 0) fields.Recommended = optionsText(recommended);
   }
   if (flags.rationale) fields.Rationale = flags.rationale;
   // Which of the engine's own questions this is, as the step note's command
@@ -1224,7 +1430,7 @@ function handleDecision(args: string[]): void {
     Object.assign(fields, policyFields);
     const options = optionsList(flags.options);
     if (options.length !== 2 || options[0] !== "Approve" || options[1] !== "Request Changes") {
-      error('Construction policy decision requires --options "Approve,Request Changes". ' + CONSTRUCTION_POLICY_RECOVERY);
+      error('Construction policy decision requires --options "Approve,Request Changes". ' + constructionPolicyRecovery());
     }
   }
   if (planEvidence) Object.assign(fields, planApprovalFields(planEvidence));
@@ -1250,6 +1456,13 @@ function handleDecision(args: string[]): void {
     if ("refusal" in proof) error(proof.refusal);
     fields["Message Id"] = proof.message.id;
   }
+
+  // The question this row asks, on the record (aidlc-questions.ts).
+  Object.assign(fields, askedQuestionFields(pd, {
+    type: flags.checkpoint ?? fields[QUESTION_KIND_FIELD] ?? "stage-question",
+    shows: decisionShows(pd, flags, fields),
+    ...(fields.Session ? { chat: fields.Session } : {}),
+  }));
 
   let protectedQuestion: ProtectedQuestion | null = null;
   try {
@@ -1299,10 +1512,30 @@ function handleDecision(args: string[]): void {
     }
   }
 
+  // The question the agent asks now is the reply the person reads, so the lines
+  // kept for that reply (a landing settled by hand under Continue
+  // automatically) ride with it, once, with their order; a run that keeps none
+  // prints as before.
+  let forReply: { lines: string[]; said(): void } = { lines: [], said: () => {} };
+  // A marked one is the box's or the Stop hook's to show where they do (markedLinesMessage).
+  let leave: { tool?: "leave" } = {};
+  try {
+    if (planApprovalAsk().gateNoticesInBox(pd)) leave = { tool: "leave" };
+  } catch {
+    // Read as any host: the question carries them.
+  }
+  try {
+    const chat = fields.Session || resolveInvokingSessionId(pd);
+    if (chat) forReply = pendingPersonLines(pd, chat, { replyOnly: true, ...leave });
+  } catch {
+    // The next reply says them.
+  }
+  for (const line of forReply.lines) if (!changeNotices.includes(line)) changeNotices.push(line);
   console.log(
     JSON.stringify({
       emitted: "DECISION_RECORDED",
       stage: flags.stage,
+      question_id: fields[QUESTION_ID_FIELD],
       ...(challenge !== null
         ? {
             challengeId: challenge.challengeId,
@@ -1320,8 +1553,29 @@ function handleDecision(args: string[]): void {
           }
         : {}),
       ...(changeNotices.length > 0 ? { change_notices: changeNotices } : {}),
+      ...(forReply.lines.length > 0 ? { change_notices_note: CHANGE_NOTICES_NOTE } : {}),
     })
   );
+  forReply.said();
+}
+
+// What a logged question shows the person (aidlc-questions.ts): the command or
+// setting a checkpoint asks about, the plan's fingerprint, the summary's own
+// entry in its questions file with its answer blanked, else the question and
+// its choices as logged.
+function decisionShows(pd: string, flags: Record<string, string>, fields: Record<string, string>): string {
+  if (fields["Command SHA-256"]) return questionShows([fields["Command SHA-256"]]);
+  if (flags.checkpoint === "construction-policy") return questionShows([fields.Field, fields.Value]);
+  if (fields["Approval Fingerprint"]) return questionShows([fields["Approval Fingerprint"]]);
+  if (flags.checkpoint === "summary-confirmation" && fields["Questions File"]) {
+    try {
+      const entries = questionEntryDigests(readFileSync(join(pd, fields["Questions File"]), "utf-8"));
+      return questionShows([entries[SUMMARY_CONFIRMATION_CHECKPOINT] ?? "none"]);
+    } catch {
+      return questionShows(["none"]);
+    }
+  }
+  return questionShows([flags.decision, flags.options]);
 }
 
 // --- Subcommand: answers ---
@@ -1340,9 +1594,12 @@ function sameInteractionScope(a: AuditShardEvent, b: AuditShardEvent): boolean {
 }
 
 function questionView(row: AuditShardEvent) {
+  // Only a row that kept the field lists it: an older row reads as it did.
+  const recommended = auditBlockField(row.block, "Recommended");
   return {
     question: auditBlockField(row.block, "Decision") ?? "",
     options: optionsList(auditBlockField(row.block, "Options")).filter(Boolean),
+    ...(recommended === null ? {} : { recommended: optionsList(recommended).filter(Boolean) }),
     ...interactionScope(row),
     askedAt: row.timestamp,
   };
@@ -1352,7 +1609,7 @@ function handleAnswers(args: string[]): void {
   const { positional, flags } = parseFlags(args);
   if (!flags.stage) error("Missing --stage <slug>");
   if (positional.length > 0 || Object.keys(flags).some((key) => !["stage", "unit"].includes(key))) {
-    error("Usage: aidlc-log answers --stage <slug> [--unit <unit>]");
+    error(`Usage: ${aidlcToolInvocation("log")} answers --stage <slug> [--unit <unit>]`);
   }
   const pd = resolveProjectDir(projectDir);
   // An open isolated run with no work keeps its rows in the space's own record.
@@ -1766,7 +2023,8 @@ function protectedPersonsWords(pd: string, session: string | undefined): Record<
   return session ? protectedResponseFields(readProtectedResponse(pd, session)) : {};
 }
 
-// The engine's Plan Approval question, loaded only on its answer path.
+// The engine's Plan Approval question and the question box's host rule, loaded
+// when a decision or an answer needs them, not at start.
 function planApprovalAsk(): typeof import("./aidlc-plan-approval-ask.ts") {
   return require("./aidlc-plan-approval-ask.ts") as typeof import("./aidlc-plan-approval-ask.ts");
 }
@@ -1982,9 +2240,133 @@ function namedProtectedReply(
   return typed === undefined ? undefined : { message: typed.id, floor };
 }
 
+// REQUEST_TEXT_DIR is the folder where the agent writes a person's words for
+// `next --request-file` (and carries them to `log answer --request-file`), so
+// they reach AI-DLC with no shell on the way: on Windows, cmd.exe ends a
+// command at a line break and replaces a %NAME% pair even inside quotes, and
+// the aidlc launcher is read by cmd.exe again. A file is read up to
+// REQUEST_MAX_BYTES, the message store's number for how much a request can carry.
+
+export const REQUEST_FILE_USAGE =
+  `--request-file needs a file directly inside ${REQUEST_TEXT_DIR}/ in this project, for example ` +
+  `${REQUEST_TEXT_DIR}/request.txt.`;
+
+// Only a plain file directly inside the folder, reached through no link, is
+// read. The command removes it once it goes ahead (spend; a probe leaves it),
+// so a command stopped before then runs again exactly as it was written. A
+// string is the refusal.
+export function readRequestFile(
+  projectDir: string,
+  file: string,
+): { text: string; spend(): void; restore(): void } | string {
+  const read = readRequestFileResult(projectDir, file);
+  return "refusal" in read ? read.refusal : read;
+}
+
+// The same read, saying when the one reason it was refused is the file's size
+// (`overCap`, with the removal the command makes once it goes ahead): `next`
+// tells a request too long for the file from one it cannot read at all.
+export function readRequestFileResult(
+  projectDir: string,
+  file: string,
+): { text: string; spend(): void; restore(): void } | { refusal: string; overCap?: { spend(): void } } {
+  const relativePath = file.replaceAll("\\", "/");
+  const parts = relativePath.split("/");
+  const name = parts[parts.length - 1];
+  const dir = REQUEST_TEXT_DIRS.find((candidate) => {
+    const folder = candidate.split("/");
+    return parts.length === folder.length + 1 && folder.every((part, i) => parts[i] === part);
+  });
+  if (isAbsolute(file) || dir === undefined || name === "" || name === "." || name === "..") {
+    return { refusal: REQUEST_FILE_USAGE };
+  }
+  const unread = `AI-DLC could not read the request in ${relativePath}. Send your request again.`;
+  const spend = (): void => {
+    if (isReadOnlyEngineProbe()) return;
+    try {
+      removeRecordFileNoFollow(projectDir, relativePath);
+    } catch {
+      // Left in its gitignored folder; the next request replaces it.
+    }
+    // An earlier release's folder goes once its last request is read.
+    if (dir !== REQUEST_TEXT_DIR) {
+      try {
+        rmdirSync(join(projectDir, ...dir.split("/")));
+      } catch {
+        // Not empty, or already gone.
+      }
+    }
+  };
+  let text: string;
+  let target: string | null = null;
+  try {
+    target = recordFileTargetOrThrow(projectDir, relativePath);
+    text = agentFileText(readRegularFileNoFollowOrThrow(target, "The request file", REQUEST_MAX_BYTES))
+      .replace(/\r?\n$/, "");
+  } catch {
+    return { refusal: unread, ...(target !== null && overRequestCap(target) ? { overCap: { spend } } : {}) };
+  }
+  if (text.trim() === "") return { refusal: `The request in ${relativePath} is empty. Send your request again.` };
+  return {
+    text,
+    spend,
+    // The words as they were read, for a step that runs the same command again.
+    restore: () => {
+      if (isReadOnlyEngineProbe()) return;
+      try {
+        writeRecordFileNoFollow(projectDir, relativePath, text);
+      } catch {
+        // Not written back: the same command says the request could not be read.
+      }
+    },
+  };
+}
+
+// A plain file, not a link, larger than the request reader takes.
+function overRequestCap(path: string): boolean {
+  try {
+    const stat = lstatSync(path);
+    return stat.isFile() && stat.size > REQUEST_MAX_BYTES;
+  } catch {
+    return false;
+  }
+}
+
+// The refusal of an answer the agent chose for the person to one of the
+// engine's own questions while "Use your recommendations" is recorded: it names
+// no message.
+const QUESTION_STAYS_THEIRS = "This question stays the person's to answer, also with \"Use your recommendations\" " +
+  "recorded: show it to them, end the turn, and record the reply they give.";
+
+// The "Use your recommendations" label on instruction without --later-stages,
+// where no question is open in the way's scope: recorded as a plain answer, the
+// reader would count the row as the lasting way. Aimed at the agent's command;
+// its this-stage branch comes first.
+const LABEL_ALONE_UNASKED = "\"Use your recommendations\" is for the later stages too, so on its own it was not " +
+  "recorded. If their words left only this stage's questions to you, leave it unrecorded; if they also leave the " +
+  "later stages' questions to you, run the same command with --later-stages.";
+
+// --later-stages beside one of the three ways at the mode question: the flag
+// would be dropped and that way recorded. Aimed at the agent's command; its
+// this-stage branch comes first.
+const LATER_STAGES_ALONE = `--later-stages goes only with --details '${ANSWER_MODE_LABELS.recommended}', so nothing ` +
+  "was recorded. If their words left only this stage's questions to you, run the same command without " +
+  "--later-stages; if they also leave the later stages' questions to you, keep --later-stages and pass --details " +
+  `'${ANSWER_MODE_LABELS.recommended}'.`;
+
 function handleAnswer(args: string[]): void {
   const { flags } = parseFlags(args);
   if (!flags.stage) error("Missing --stage <slug>");
+  // The file an agent wrote for `next --request-file`, carried to the answer.
+  if (flags["request-file"] !== undefined) {
+    if (flags.details !== undefined || flags["details-file"] !== undefined) {
+      error("Pass one of --details, --details-file or --request-file, not two.");
+    }
+    const read = readRequestFile(resolveActiveProjectDir(projectDir, flags.stage), flags["request-file"]);
+    if (typeof read === "string") error(read);
+    flags.details = read.text;
+    spendRequestFile = read.spend;
+  }
   // Text that holds shell characters arrives in a file the agent wrote, so no
   // shell (bash, PowerShell, or cmd.exe through aidlc.cmd) reads it on the way.
   for (const [text, file] of [["details", "details-file"], ["on-instruction", "on-instruction-file"]] as const) {
@@ -2026,6 +2408,11 @@ function handleAnswer(args: string[]): void {
   // The engine's recovery question: the conductor records the remedy the
   // person picked, as it read their reply. "Request Changes: <what>" says the
   // same reply also said what should change.
+  if (flags.unit && flags.checkpoint !== "guard-recovery") {
+    refuseWithoutUnitStart(
+      resolveActiveProjectDir(projectDir), flags.stage, flags.unit, flags.single === "true", "record this answer", error,
+    );
+  }
   if (flags.checkpoint === "guard-recovery") {
     const pd = resolveActiveProjectDir(projectDir, flags.stage);
     let picked: { op: string; action: string; awaitingWords: boolean; stage: string; unit?: string };
@@ -2063,6 +2450,7 @@ function handleAnswer(args: string[]): void {
     console.log(JSON.stringify({ recorded: picked.op, message }));
     return;
   }
+  if (stageWaitsAtItsGate(flags, "answer")) return;
   refusePlainSummaryConfirmation(flags, "answer");
   const summaryCheckpoint = flags.checkpoint === "summary-confirmation";
   const planCheckpoint = flags.checkpoint === "plan-approval";
@@ -2115,20 +2503,86 @@ function handleAnswer(args: string[]): void {
   // The mode question ("How would you like to answer them?"): the agent reads
   // the way the person chose from their reply and records its option, which
   // later stages reuse; the person's own words are kept beside it.
+  let choseForThem = false;
+  let modeAnswer = false;
+  // The exact "Use your recommendations" label on instruction with no question
+  // open, or that way taken back with one of the three in its place: a way of
+  // answering, never an approval, so the gate's check below leaves it alone.
+  let wayUnasked = false;
+  // The way taken back: the mode question its answer closes goes on the record with it.
+  let takenBack = false;
+  const laterStages = flags["later-stages"] === "true";
   if (flags.checkpoint === undefined && !isNonAnswer(reply)) {
     const asked = openDecisionBlock(resolveActiveProjectDir(projectDir, flags.stage), flags.stage);
+    const labels = OFFERED_ANSWER_MODES.map((mode) => ANSWER_MODE_LABELS[mode]);
+    const namesNoWay: () => never = () => error(
+      `--details ${formatReceivedReply(reply)} does not name a way to answer. Pass the way the person chose, ` +
+        `"${labels[0]}", "${labels[1]}" or "${labels[2]}", as you read it from their reply; their own ` +
+        "words are kept beside it.",
+    );
+    // The "Use your recommendations" label is a way only with --later-stages.
+    // Alone, it is judged on the question open in the way's own scope, the one
+    // recordedAnswerModes reads, so it never reaches a row the reader counts as
+    // the lasting way: the mode question open there meets the three ways, and
+    // none open there, on instruction, meets LABEL_ALONE_UNASKED.
+    const label = flags.single !== "true" && answerModeFromReply(reply) === "recommended";
+    const wayOpen = label
+      ? questionOpenForWay(resolveActiveProjectDir(projectDir, flags.stage), flags.stage, flags.unit)
+      : null;
+    if (label && !laterStages) {
+      if (wayOpen !== null && isAnswerModeDecision(wayOpen)) namesNoWay();
+      if (wayOpen === null && instruction !== undefined) error(LABEL_ALONE_UNASKED);
+    }
     if (asked !== null && isAnswerModeDecision(asked)) {
-      const labels = Object.values(ANSWER_MODE_LABELS);
-      const mode = answerModeFromReply(reply) ??
+      modeAnswer = true;
+      // answerModeFromReply reads the exact label, a way only with
+      // --later-stages; the prefix reading takes only the three offered ways,
+      // so a reply that only starts with that label keeps nothing for the
+      // later stages.
+      const read = answerModeFromReply(reply) ??
         answerModeFromReply(offeredChoiceLabel(reply, labels)?.choice);
-      if (mode === null) {
-        error(
-          `--details ${formatReceivedReply(reply)} does not name a way to answer. Pass the way the person chose, ` +
-            `"${labels[0]}", "${labels[1]}" or "${labels[2]}", as you read it from their reply; their own ` +
-            "words are kept beside it.",
-        );
-      }
+      const mode = read === "recommended" && !laterStages ? null : read;
+      if (mode === null) namesNoWay();
+      if (laterStages && mode !== "recommended") error(LATER_STAGES_ALONE);
       flags.details = ANSWER_MODE_LABELS[mode];
+      choseForThem = mode === "recommended";
+    } else if (label && instruction !== undefined && wayOpen === null) {
+      // The one command the hand-off gives: with no question open in the way's
+      // scope, the exact label on instruction with --later-stages records the
+      // way by itself.
+      modeAnswer = true;
+      flags.details = ANSWER_MODE_LABELS.recommended;
+      choseForThem = true;
+      wayUnasked = true;
+    } else if (flags.single !== "true" && instruction !== undefined && !laterStages) {
+      // Their own "Use your recommendations" taken back with the one command
+      // stage-protocol.md names for a new way: one of the three ways by its
+      // label, on instruction, naming the new message that said so, with no
+      // question open in the way's scope. A stage's own answers on that way
+      // name their questions (the Q form every step hands) or the message the
+      // way was recorded on. A bare label with no message reads both ways, and
+      // an agent whose host hands it no message id names none: refused, offering
+      // only their messages after the way's own, the only ones that can change it.
+      const way = OFFERED_ANSWER_MODES.find((mode) => ANSWER_MODE_LABELS[mode].toLowerCase() === reply.trim().toLowerCase());
+      const wayPd = resolveActiveProjectDir(projectDir, flags.stage);
+      const setting = way === undefined ? null : recommendedAnswerSetting(wayPd);
+      if (way !== undefined && setting !== null && setting.message !== flags.message &&
+        questionOpenForWay(wayPd, flags.stage, flags.unit) === null) {
+        if (flags.message === undefined) {
+          const { mine } = ownShardRows(wayPd);
+          const turn = mine.find((row) => row.event === "HUMAN_TURN" &&
+            auditBlockField(row.block, "Message Id") === setting.message);
+          const after = turn === undefined ? undefined : (row: AuditShardEvent) => row.shard === turn.shard && row.pos > turn.pos;
+          error(`"${ANSWER_MODE_LABELS[way]}" was not recorded as a new way of answering: that stands on the message ` +
+            "of theirs that asked for it. " + requestMessageStep(wayPd, `"${ANSWER_MODE_LABELS.recommended}" stays ` +
+            "their way, and this stage's answers name their questions, as in --details '<Q1: choice; Q2: choice>'.",
+            "any", "the same command", "", after));
+        }
+        modeAnswer = true;
+        flags.details = ANSWER_MODE_LABELS[way];
+        wayUnasked = true;
+        takenBack = true;
+      }
     }
   }
   let summaryFeedback: string | null = null;
@@ -2198,6 +2652,9 @@ function handleAnswer(args: string[]): void {
   const verificationCommand = verificationCheckpoint
     ? verificationCommandFromFlags(pd, flags) : null;
   if (flags.unit) validateLiveUnitScope(pd, flags.unit);
+  if (flags.unit) {
+    refuseWithoutUnitStart(pd, flags.stage, flags.unit, flags.single === "true", "record these answers", error);
+  }
   const summaryEvidence = summaryCheckpoint
     ? summaryQuestionEvidence(pd, flags, flags.details)
     : null;
@@ -2286,7 +2743,7 @@ function handleAnswer(args: string[]): void {
       }, namedProtectedReply(pd, flags.stage, fields.Session, flags.message));
       Object.assign(fields, protectedPersonsWords(pd, fields.Session));
       const emitted = flags.details === "Approve" ? "VERIFICATION_COMMAND_RECORDED" : "QUESTION_ANSWERED";
-      if (flags.details === "Approve") emitAudit(pd, "VERIFICATION_COMMAND_RECORDED", fields);
+      if (flags.details === "Approve") emitAudit(pd, "VERIFICATION_COMMAND_RECORDED", { ...fields, ...personGitNameField(pd) });
       else emitAudit(pd, "QUESTION_ANSWERED", fields);
       consumeProtectedQuestion(pd, fields.Session);
       console.log(JSON.stringify({ emitted, checkpoint: "verification-command", stage: flags.stage, command_sha256: verificationCommand.sha256 }));
@@ -2295,7 +2752,7 @@ function handleAnswer(args: string[]): void {
 
     if (policyFields) {
       if (!pendingConstructionPolicyDecision(pd, flags.stage, fields.Field, fields.Value)) {
-        error("No matching pending DECISION_RECORDED with the same Field and Value exists in the current workflow. " + CONSTRUCTION_POLICY_RECOVERY);
+        error("No matching pending DECISION_RECORDED with the same Field and Value exists in the current workflow. " + constructionPolicyRecovery());
       }
       requireProtectedResponse(pd, fields.Session, {
         kind: "construction-policy",
@@ -2305,7 +2762,7 @@ function handleAnswer(args: string[]): void {
       Object.assign(fields, protectedPersonsWords(pd, fields.Session));
       const emitted = flags.details === "Approve" ? "CONSTRUCTION_POLICY_RECORDED" : "QUESTION_ANSWERED";
       // Append first: a failed append leaves the human's one-shot answer retryable.
-      if (flags.details === "Approve") emitAudit(pd, "CONSTRUCTION_POLICY_RECORDED", fields);
+      if (flags.details === "Approve") emitAudit(pd, "CONSTRUCTION_POLICY_RECORDED", { ...fields, ...personGitNameField(pd) });
       else emitAudit(pd, "QUESTION_ANSWERED", fields);
       consumeProtectedQuestion(pd, fields.Session);
       console.log(JSON.stringify({ emitted, checkpoint: "construction-policy", stage: flags.stage }));
@@ -2404,6 +2861,9 @@ function handleAnswer(args: string[]): void {
         stageNode !== undefined &&
         isPerUnitStage(stageNode) &&
         getField(content ?? "", "Construction Iteration")?.trim() === "unit-major";
+      if (flags.unit !== undefined) {
+        refuseWithoutUnitStart(pd, flags.stage, flags.unit, flags.single === "true", "record the summary choice", error);
+      }
       const auditRows = readAuditShardEvents(pd);
       const floors = summaryAttemptFloors(
         auditRows.filter((entry) => SUMMARY_EVIDENCE_EVENTS.has(entry.event)),
@@ -2461,7 +2921,7 @@ function handleAnswer(args: string[]): void {
         );
       }
       try {
-        emitAudit(pd, "SUMMARY_CONFIRMATION_RECORDED", fields);
+        emitAudit(pd, "SUMMARY_CONFIRMATION_RECORDED", { ...fields, ...personGitNameField(pd) });
       } catch (e) {
         // Restore the registry to its exact prior bytes (or absence) so no
         // authorization exists without the receipt that minted it. A restore
@@ -2493,17 +2953,23 @@ function handleAnswer(args: string[]): void {
       // the next confirmation took it as its Person Reply.
       const asksWhat = !positive && summaryFeedback === null;
       let whatAsked = false;
+      let whatQuestionId: string | null = null;
       if (asksWhat) {
         rowEndsTurn = true;
         try {
+          const asked = askedQuestionFields(pd, {
+            type: "stage-question", shows: questionShows([SUMMARY_CHANGES_QUESTION, undefined]),
+          });
           emitAudit(pd, "DECISION_RECORDED", {
             Stage: flags.stage,
             Decision: SUMMARY_CHANGES_QUESTION,
             ...(fields.Unit !== undefined ? { Unit: fields.Unit } : {}),
             ...(fields["Attempt Generation"] !== undefined ? { "Attempt Generation": fields["Attempt Generation"] } : {}),
             ...(workflow !== undefined ? { Workflow: workflow } : {}),
+            ...asked,
           });
           whatAsked = true;
+          whatQuestionId = asked[QUESTION_ID_FIELD];
         } catch {
           // The change request is on record; the question is asked all the same.
         }
@@ -2521,6 +2987,7 @@ function handleAnswer(args: string[]): void {
           choice: flags.details,
           ...(positive ? { summary_authorization_id: authorization.id } : {}),
           ...(summaryFeedback !== null ? { feedback: summaryFeedback } : {}),
+          ...(whatQuestionId !== null ? { question_id: whatQuestionId } : {}),
           ...(asksWhat
             ? {
               agent_note: `Ask the free-text question "${SUMMARY_CHANGES_QUESTION}" and end the turn; ` +
@@ -2569,6 +3036,7 @@ function handleAnswer(args: string[]): void {
               Fingerprint: planEvidence!.fingerprint,
               ...(personReply?.words ? { "Person Reply": personReply.words } : {}),
               ...(personReply ? { "Message Id": personReply.messageId } : {}),
+              ...personGitNameField(pd),
             });
           },
         );
@@ -2578,6 +3046,7 @@ function handleAnswer(args: string[]): void {
       }
       const changeNotices = [...planEvidence!.changeNotices, ...recorded.changeNotices];
       if (recorded.overridden) fields.Override = "yes";
+      Object.assign(fields, personGitNameField(pd));
       try {
         emitAudit(pd, "PLAN_APPROVAL_RECORDED", fields);
       } catch (e) {
@@ -2624,6 +3093,7 @@ function handleAnswer(args: string[]): void {
       }
       try {
         if (flags.details === "Approve Plan") {
+          Object.assign(fields, personGitNameField(pd));
           emitAudit(pd, "PLAN_APPROVAL_RECORDED", fields);
         } else {
           emitAudit(pd, "QUESTION_ANSWERED", fields);
@@ -2663,7 +3133,7 @@ function handleAnswer(args: string[]): void {
       );
     const pendingDecision =
       targetAtApprovalGate && hasPendingDecisionAtGate(pd, flags.stage);
-    if (targetAtApprovalGate && !pendingDecision) {
+    if (targetAtApprovalGate && !pendingDecision && !wayUnasked) {
       if (instruction !== undefined) {
         error("An approval is the person's own each time, so --on-instruction cannot record it. Ask them.");
       }
@@ -2674,8 +3144,8 @@ function handleAnswer(args: string[]): void {
       ) {
         error(
           "Cannot record this approval choice because no new human reply has arrived. "
-            + "After the human types their choice, use aidlc-orchestrate.ts report --result "
-            + "approved or rejected; do not use aidlc-log.ts answer for an approval."
+            + `After the human types their choice, use ${aidlcToolInvocation("orchestrate")} report --result `
+            + `approved or rejected; do not use ${aidlcToolInvocation("log")} answer for an approval.`
             + unattendedHumanPresenceHint(pd),
         );
       }
@@ -2695,9 +3165,47 @@ function handleAnswer(args: string[]): void {
     // to the presence test below.
     // A choice the person left to the agent names the message that left it the
     // same way, which may also have given an approval ("approve, the rest is up
-    // to you"); with none named, the answer is the agent's own, with no claim.
+    // to you").
     let named: StoredMessage | null = null;
-    if (!autonomousDecision) {
+    // A stage's questions the person left to the agent for the later stages too
+    // (their recorded "Use your recommendations") stand on the message it was
+    // recorded on, however many decisions came since: that way of answering is
+    // theirs until they change it, and the reach rule for a message is
+    // untouched. It reaches a stage's own questions and the assumption
+    // confirmation, which the agent takes on their way like those; never the
+    // engine's own the menu holds (the learnings question, as its owner reads
+    // it, or the blocking-sensor check), and never the mode question, whose new
+    // answer stands on the words that changed it. Read from the mode answer's
+    // row, so a message record the store has dropped still stands.
+    const theirOwn = instruction === undefined || autonomousDecision || flags.single === "true"
+      ? []
+      : openDecisionMenu(pd, flags.stage).filter((block) =>
+        isLearningsNoteDecision(block) || auditBlockField(block, "Decision") === BLOCKING_SENSOR_OVERRIDE_DECISION);
+    const chosen = instruction === undefined || autonomousDecision || flags.single === "true"
+      ? null
+      : recommendedAnswerSetting(pd);
+    // With "Use your recommendations" recorded, the engine's own questions stay
+    // the person's: an answer recorded on no message, on the one "Use your
+    // recommendations" stands on, or on one that already backed a decision is
+    // refused, and the refusal names no earlier message. Their own new words
+    // still answer it. The presence switch stands it aside, as it does every
+    // presence check. The mode question is not one of them: its answer meets
+    // the floor every answer has, which names the person's messages to choose
+    // from.
+    if (chosen !== null && theirOwn.length > 0 && !humanPresenceGuardDisabled()) {
+      // A reply of theirs since that question, with none named, is theirs: the floor below takes it.
+      const { mine: shard } = ownShardRows(pd);
+      const asked = decisionRowsInScope(shard, flags.stage, flags.unit).at(-1);
+      const repliedSince = asked !== undefined && shard.some((row) => row.pos > asked.pos && isReplyTurn(row));
+      if ((flags.message === undefined && !repliedSince) || flags.message === chosen.message ||
+        readAuditShardEvents(pd).some((row) => MESSAGE_SPENDING_EVENTS.has(row.event) &&
+          auditBlockField(row.block, "Message Id") === flags.message)) {
+        error(QUESTION_STAYS_THEIRS);
+      }
+    }
+    const standing = chosen === null || modeAnswer || theirOwn.length > 0 ? null : chosen;
+    const onStanding = standing !== null && (flags.message === undefined || flags.message === standing.message);
+    if (!autonomousDecision && !onStanding) {
       const request = { request: instruction !== undefined };
       if (flags.message !== undefined) {
         const proof = proveMessage(pd, flags.message, "answer", request);
@@ -2711,6 +3219,8 @@ function handleAnswer(args: string[]): void {
         }
       }
     }
+    // Messages sent while another engine question was on screen, which no answer here takes unless named.
+    let held: Array<{ id: string; at: string }> = [];
     // The person's own words go on the record beside the choice the agent read
     // in them, as they do at a gate: the message named, or every reply of
     // theirs in this chat that no decision has used yet (personsGateReply).
@@ -2719,48 +3229,85 @@ function handleAnswer(args: string[]): void {
     // another answer already names it: the question's own row says which, the
     // latest on this clone's shard, where the reply turns are read (a
     // teammate's shard can sort after it and hold an older one).
-    const ownQuestion = decisionRowsInScope(ownShardRows(pd).mine, flags.stage, flags.unit).at(-1);
-    if (named !== null) {
+    const { mine } = ownShardRows(pd);
+    const ownQuestion = decisionRowsInScope(mine, flags.stage, flags.unit).at(-1);
+    if (onStanding) {
+      fields["Message Id"] = standing.message;
+      if (standing.reply) fields["Person Reply"] = standing.reply;
+    } else if (named !== null) {
       fields["Message Id"] = named.id;
       const namedWords = named.words === null ? null : personsWordsText(named.words);
       if (namedWords && !isNonAnswer(namedWords)) fields["Person Reply"] = namedWords;
-    } else if (instruction === undefined && !autonomousDecision) {
+    } else if (!autonomousDecision) {
       const reply = personsGateReply(pd, invokingChat(pd), flags.stage, ownQuestion);
       if (reply.words) fields["Person Reply"] = reply.words;
       if (reply.messageId) fields["Message Id"] = reply.messageId;
       Object.assign(fields, windowMessageIds(reply));
+      held = reply.elsewhere;
     }
+    // A choice left to the agent stands on the message named, or on a reply of
+    // theirs since its question opened (that question's row, on this clone's
+    // shard): a reply from before it gave the agent no choice to make, unless
+    // the agent names it. Any other answer keeps the floor below, a reply no
+    // decision has used yet, logged before or after its question. The record
+    // says the agent chose, reading a message of theirs, only beside that
+    // message; words the agent passed with the flag are its own and claim
+    // nothing.
+    const sinceItsQuestion = instruction === undefined ||
+      (ownQuestion !== undefined && mine.some((row) => row.pos > ownQuestion.pos && isReplyTurn(row)));
     if (instruction !== undefined) {
-      if (!personSpokeInThisWork(pd)) {
-        error("Nothing the person said in this piece of work is on record, so no choice was left to you. Ask them." +
-          unattendedHumanPresenceHint());
-      }
-      // The record says the agent chose, reading a message of theirs, only
-      // beside that message, whose whole words it keeps; words the agent
-      // passed with the flag are its own and claim nothing.
-      if (named !== null) {
+      if (fields["Message Id"] !== undefined && (onStanding || named !== null || sinceItsQuestion)) {
         fields["Answer Source"] = ANSWER_SOURCE_ON_INSTRUCTION;
       }
       if (instruction !== "") fields[CONDUCTOR_SUMMARY_FIELD] = instruction;
-    } else if (autonomousDecision) {
+    }
+    if (autonomousDecision) {
       // autonomous Construction: no human presence required
     } else if (humanPresenceGuardDisabled()) {
       // scoped test off-switch
-    } else if (named !== null) {
-      // The proved message is the person's reply to this question.
-    } else if (!humanActedSinceLastAnswer(pd)) {
+    } else if (named !== null || onStanding) {
+      // The proved message is the person's reply to this question, or their
+      // recorded way of answering stands behind it.
+    } else if (!humanActedSinceLastAnswer(pd) || !sinceItsQuestion) {
       // One reply answers every question the agent asked, each as its own
-      // answer: an answer spends no reply.
+      // answer: an answer spends no reply. The command step says the turn since
+      // the last decision was a command, so it is for no reply since then.
+      const tail = (humanActedSinceLastAnswer(pd) ? "" : commandTurnHint(pd)) + unattendedHumanPresenceHint(pd);
+      // A message of theirs held for another question may be this answer: the agent names it, as at a gate.
+      const heldStep = instruction === undefined && held.length > 0
+        ? messageRetryStep(held, {
+          question: "this question", shown: "the question", command: "log answer",
+          why: "no new human reply has arrived for the question.",
+        }, ", sent while another question was on screen,")
+        : null;
       error(
-        keptMessageRefusal(pd) ??
-          "Cannot record this answer because no new human reply has arrived for the question. "
-          + "Wait for the human to type an answer, then try again."
-          + commandTurnHint(pd)
-          + unattendedHumanPresenceHint(pd),
+        keptMessageRefusal(pd) ?? heldStep ??
+          (instruction === undefined
+            ? "Cannot record this answer because no new human reply has arrived for the question. " +
+              "Wait for the human to type an answer, then try again." + tail
+            : requestMessageStep(pd, "Cannot record this answer as a choice left to you: no reply of the person's " +
+              "is on record since this question was asked. Ask them, end the turn, and record the choice " +
+              "they make." + tail)),
       );
     }
 
     try {
+      // The way taken back: first the mode question its answer closes, the row
+      // `log decision` writes for the command answerModeNote (aidlc-directive.ts)
+      // gives the first stage, so the reader of a recorded way reads the two as
+      // it reads that pair.
+      if (takenBack) {
+        const decision = "How would you like to answer the questions?";
+        const options = optionsText(OFFERED_ANSWER_MODES.map((mode) => ANSWER_MODE_LABELS[mode]));
+        emitAudit(pd, "DECISION_RECORDED", {
+          Stage: flags.stage,
+          Decision: decision,
+          Options: options,
+          [QUESTION_KIND_FIELD]: ANSWER_MODE_QUESTION_KIND,
+          ...(flags.unit ? { Unit: flags.unit, ...claimAttemptFields(pd, flags.unit) } : {}),
+          ...askedQuestionFields(pd, { type: ANSWER_MODE_QUESTION_KIND, shows: questionShows([decision, options]) }),
+        });
+      }
       emitAudit(pd, "QUESTION_ANSWERED", fields);
     } catch (e) {
       error(`Audit emission failed: ${errorMessage(e)}`);
@@ -2777,9 +3324,81 @@ function handleAnswer(args: string[]): void {
     const asksForNote = fromBox ?? (picksAddANote(flags.details) && question !== undefined &&
       isLearningsNoteDecision(question.block));
     if (asksForNote) rowEndsTurn = true;
-    // What should change, or a follow-up, after a Request changes at the summary.
-    // A new chat's step for "What should change?" names no Unit or single-stage
-    // run, and the question's own row has them.
+    // What should change, or a follow-up, after a Request changes at the
+    // summary. A new chat's step for "What should change?" names no Unit or
+    // single-stage run, and the question's own row has them. "Use your
+    // recommendations", just recorded: this stage's answers recorded the same
+    // way, and the first line to say. Recorded at the mode question, outside the
+    // approval gate and with no answer chosen on that message yet, the stage's
+    // answers are still to come (the step asks that question right before
+    // them), and the line has its count and picks only once they are on record:
+    // the reply of the first answer chosen on the way hands it. Recorded any
+    // other way (the one command, or at the gate, where no answer may follow),
+    // it stays on this reply. A choice left to the agent on a message,
+    // while no "Use your recommendations" is recorded: the one command that
+    // records it, which the agent runs only when that message also left the
+    // later stages to it (its reading, never the tool's).
+    const invoke = (subcommand: string) => aidlcDispatcherInvocation(`log ${subcommand}`);
+    const scope = flags.unit === undefined ? "" : ` --unit ${quoteCommandArgument(flags.unit)}`;
+    const way = choseForThem && flags.single !== "true" && !autonomousDecision ? recommendedAnswerSetting(pd) : null;
+    const chosenOnWay = way !== null && way.message === fields["Message Id"]
+      ? choicesOnTheWay(pd, flags.stage, flags.unit, way.message).chosen
+      : null;
+    const lineWaits = chosenOnWay === 0 && !wayUnasked && !targetAtApprovalGate;
+    const choices = onStanding ? choicesOnTheWay(pd, flags.stage, flags.unit, standing.message) : null;
+    // AI-DLC's own line goes at the same moments as the agent's, and only where
+    // the agent has chosen this stage's answers on the way (never where the
+    // person answered them), kept for the next step the agent speaks from; the
+    // shell hook shows it at once where the host draws a hook's line. Where it
+    // is kept, the agent says only its picks; where no chat holds it, the
+    // agent's whole line in this reply is the one said.
+    const ownLine = (chosenOnWay !== null && chosenOnWay > 0) || (choices !== null && choices.chosen === 1 && choices.wayHere)
+      ? stageLabel(stageNode, flags.stage)
+      : null;
+    let carried = false;
+    if (ownLine !== null) {
+      try {
+        const session = resolveWorkflowSelection(pd).sessionId;
+        if (session) carried = addPendingPersonLines(pd, session, [chosenForYouLine(ownLine)], { tool: true });
+      } catch {
+        // No chat to keep it for.
+      }
+    }
+    const firstLine = carried ? CHOOSE_FOR_ME_PICKS_LINE : CHOOSE_FOR_ME_FIRST_LINE;
+    // Another way just recorded (taken back, or picked at the mode question):
+    // that line, if it still waits for a step, would say the agent chooses at
+    // the later stages after the person said otherwise, so it comes off; the
+    // chat's other waiting lines stay.
+    if (modeAnswer && !choseForThem) {
+      try {
+        const session = resolveWorkflowSelection(pd).sessionId;
+        const marked = session ? pendingPersonLines(pd, session, { ordinaryOnly: true, tool: "only" }) : null;
+        if (session && marked?.lines.some(isChosenForYouLine)) {
+          const others = marked.take().filter((line) => !isChosenForYouLine(line));
+          if (others.length > 0) addPendingPersonLines(pd, session, others, { tool: true });
+        }
+      } catch {
+        // The line may still be said.
+      }
+    }
+    const standingNote = choseForThem
+      ? `Recorded: ${ANSWER_MODE_LABELS.recommended}. From now on you choose the recommended answers for each ` +
+        `stage's questions, this stage's included; if this stage's are not recorded yet, record them with ` +
+        `\`${invoke("answer")} ` +
+        `--stage ${quoteCommandArgument(flags.stage)} --details '<Q1: choice; Q2: choice>' --on-instruction${scope}\`` +
+        (lineWaits ? ": its reply gives you the line to say." : `. Then say, in one line: "${firstLine}"`)
+      : choices !== null && choices.chosen === 1 && choices.wayHere
+        ? `Say, in one line: "${firstLine}"`
+      : instruction !== undefined && !onStanding && !modeAnswer && fields["Answer Source"] !== undefined &&
+          recommendedAnswerSetting(pd) === null
+        ? (() => {
+          const commands = chooseForMeCommands(invoke, quoteCommandArgument(flags.stage), fields["Message Id"],
+            flags.unit === undefined ? undefined : quoteCommandArgument(flags.unit));
+          return `If their message ${fields["Message Id"]} also leaves the later stages' questions to you, record ` +
+            `that now, once, so the later stages are answered the same way: run \`${commands.answer}\`. If it ` +
+            "left only this stage's questions to you, record nothing more.";
+        })()
+        : null;
     const revised = asksForNote ? null : revisedSummaryNote(pd, stageNode, content,
       flags.unit ?? (question === undefined ? undefined : auditBlockField(question.block, "Unit") ?? undefined),
       workflow ?? (question === undefined ? undefined : auditBlockField(question.block, "Workflow") ?? undefined));
@@ -2793,7 +3412,7 @@ function handleAnswer(args: string[]): void {
               "not ask for it again. Otherwise ask what the note should say. End the turn at the question you ask " +
               "next; their next reply answers it.",
           }
-          : revised !== null ? { agent_note: revised } : {}),
+          : revised !== null ? { agent_note: revised } : standingNote !== null ? { agent_note: standingNote } : {}),
       })
     );
   });
@@ -2853,6 +3472,47 @@ function codekbReceiptNotes(pd: string, node: StageEntry): Record<string, unknow
 // and attempt freshness are checked under the audit lock so two concurrent
 // conductors cannot advance the same chain; a link the attempt already holds
 // is answered without a second receipt.
+// The person asked for a system package install (in the message that approved
+// a stage, say), which that approval's decision spends: the agent names the
+// message and the packages, the tool proves the message as any request's and
+// records them, and the install check reads the record (system-install.ts). It
+// reads no words.
+function handleInstall(args: string[]): void {
+  const { positional, flags } = parseFlags(args);
+  if (positional.length === 0 || flags.message === undefined) error(`Usage: ${logUsage("install").split("\n")[0]}`);
+  const pd = resolveProjectDir(projectDir);
+  const proof = proveMessage(pd, flags.message, "request", { request: true });
+  if ("refusal" in proof) error(proof.refusal);
+  const words = personsWordsText(proof.message.words ?? proof.message.text);
+  emitAudit(pd, "SYSTEM_INSTALL_REQUESTED", {
+    Packages: JSON.stringify(positional),
+    "Message Id": proof.message.id,
+    ...(words ? { "Person Reply": words } : {}),
+  });
+  console.log(JSON.stringify({ requested: positional }));
+}
+
+// Its twin for a Unit built and approved here: the person asked for a change
+// to its code in the message that approved it, which that approval spends. The
+// agent names the message, the tool proves it as any request's and records it
+// with the Unit, and the plan-approval guard reads the record. It reads no words.
+function handleChange(args: string[]): void {
+  const { positional, flags } = parseFlags(args);
+  if (positional.length > 0 || flags.message === undefined) error(`Usage: ${logUsage("change").split("\n")[0]}`);
+  const pd = resolveProjectDir(projectDir);
+  const unit = unitPastCodeGeneration(existsSync(stateFilePath(pd)) ? readFileSync(stateFilePath(pd), "utf-8") : null);
+  if (unit === null) error("Nothing holds a change here: log change is for a Unit that is built and approved and not pushed yet.");
+  const proof = proveMessage(pd, flags.message, "request", { request: true });
+  if ("refusal" in proof) error(proof.refusal);
+  const words = personsWordsText(proof.message.words ?? proof.message.text);
+  emitAudit(pd, "UNIT_CHANGE_REQUESTED", {
+    Unit: unit,
+    "Message Id": proof.message.id,
+    ...(words ? { "Person Reply": words } : {}),
+  });
+  console.log(JSON.stringify({ requested: unit }));
+}
+
 function handleLink(args: string[]): void {
   const { flags } = parseFlags(args);
   if (!flags.stage) error("Missing --stage <slug>");
@@ -3113,10 +3773,10 @@ export function reviewRecoverySpentMessage(
       `Do not put autonomous Unit "${autonomousBolt.unit}" in --claimed and do ` +
       "not run finalize or merge it. Halt and ask the human whether to restart " +
       `the Bolt attempt. On an approved retry, return to the main workspace, run ` +
-      `\`aidlc-bolt.ts abort --name "${autonomousBolt.unit}" --slug "${slug}" ` +
+      `\`${aidlcToolInvocation("bolt")} abort --name "${autonomousBolt.unit}" --slug "${slug}" ` +
       `--reason "stale review recovery exhausted" --discard\`. After success, ` +
       "use the retry-discard SAY line in stage-protocol-swarm.md. Then rerun the " +
-      `current \`aidlc-swarm.ts prepare\` step for Unit "${autonomousBolt.unit}" in` +
+      `current \`${aidlcDispatcherInvocation("swarm prepare")}\` step for Unit "${autonomousBolt.unit}" in` +
       `${batch} with the original base/repo arguments. The fresh Bolt attempt ` +
       "restores one review allowance without claiming convergence. Do not " +
       "record a Request Changes decision on the human's behalf.",
@@ -3220,6 +3880,188 @@ function refuseReview(message: string, changeNotices: readonly string[] = []): n
   throw new ReviewRefusal(message, changeNotices);
 }
 
+// The engine's live route, read as `unit start` reads it: `next` run as a
+// read-only route check (ROUTE_CHECK_ENV), its rules parts followed. `unit
+// start` (aidlc-state.ts) and the start-receipt guard below both read it here.
+export interface EngineUnitDirective {
+  kind?: unknown;
+  stage?: unknown;
+  unit?: unknown;
+  wave?: unknown;
+  questions_only?: unknown;
+}
+
+// The engine routes the stage as a wave, or a Unit's questions before its wave:
+// no serial Unit receipt goes there.
+export function routesWave(routed: EngineUnitDirective, stage: string): boolean {
+  return routed.kind === "run-stage" && routed.stage === stage &&
+    (Boolean(routed.wave) || routed.questions_only === true);
+}
+
+// The engine routes this Unit's own step of the stage: the route a start is
+// recorded on.
+export function routesUnitStep(routed: EngineUnitDirective, stage: string, unit: string): boolean {
+  return routed.kind === "run-stage" && routed.stage === stage && routed.unit === unit;
+}
+
+// Whether `unit start` would pass its route checks for this Unit now, so the
+// start-receipt guard never names a start the engine then refuses.
+function unitStartRouted(pd: string, stage: string, unit: string): boolean {
+  let routed: EngineUnitDirective;
+  try {
+    routed = readEngineUnitDirective(
+      pd, stage, unit, "start", resolveWorkflowSelection(pd).sessionId ?? undefined,
+      (message) => { throw new Error(message); },
+    );
+  } catch {
+    return false;
+  }
+  return !routesWave(routed, stage) && routesUnitStep(routed, stage, unit);
+}
+
+export function readEngineUnitDirective(
+  pd: string,
+  stage: string,
+  unit: string,
+  action: string,
+  session: string | undefined,
+  refuse: (message: string) => never,
+): EngineUnitDirective {
+  const executable = compiledExecutable();
+  let subargs = ["next", "--project-dir", pd];
+  let directive: unknown = null;
+  for (let attempts = 0; attempts < 1_000; attempts++) {
+    const command = executable
+      ? [executable, "engine", "orchestrate", ...subargs]
+      : [
+          process.execPath,
+          ...bunLaunchFlags(), fileURLToPath(new URL("./aidlc-orchestrate.ts", import.meta.url)),
+          ...subargs,
+        ];
+    const result = spawnSync(command[0], command.slice(1), {
+      cwd: pd,
+      encoding: "utf-8",
+        env: hookChildEnv(pd, session, {
+          AIDLC_PROJECT_DIR: pd,
+          [ROUTE_CHECK_ENV]: "1",
+        }),
+      timeout: DEFAULT_SUBPROCESS_TIMEOUT_MS,
+    });
+    if (result.status !== 0) {
+      refuse(
+        `Refusing to ${action} unit "${unit}" for "${stage}": the orchestration engine could not resolve ` +
+          `the current routed unit (${(result.stderr ?? "").trim() || "no diagnostic"}).`,
+      );
+    }
+    try {
+      directive = JSON.parse((result.stdout ?? "").trim());
+    } catch {
+      refuse(
+        `Refusing to ${action} unit "${unit}" for "${stage}": the orchestration engine returned an ` +
+          "unparseable directive.",
+      );
+    }
+    const transport =
+      directive !== null && typeof directive === "object"
+        ? directive as { kind?: unknown; receipt?: unknown }
+        : {};
+    if (transport.kind !== "load-steering") break;
+    if (
+      typeof transport.receipt !== "string" ||
+      transport.receipt.length === 0
+    ) {
+      refuse(
+        `Refusing to ${action} unit "${unit}" for "${stage}": the engine's rules part ` +
+          "did not include its receipt.",
+      );
+    }
+    subargs = ["continue", transport.receipt, "--project-dir", pd];
+  }
+  return directive !== null && typeof directive === "object"
+    ? directive as EngineUnitDirective
+    : {};
+}
+
+// True when Unit `unit` has a lifecycle receipt (UNIT_STARTED, UNIT_COMPLETED
+// or UNIT_SKIPPED) for `slug` in the current stage attempt. A per-Unit stage's
+// confirmations and reviews hang off that receipt: without it the gate later
+// refuses the Unit with UNIT_COMPLETION_MISSING.
+export function unitLifecycleRecorded(
+  projectDir: string,
+  slug: string,
+  unit: string,
+): boolean {
+  const audit = readAllAuditShards(projectDir);
+  if (!audit) return false;
+  const unitMajor = unitMajorLifecycleMode(projectDir);
+  return currentUnitLifecycleRows(projectDir, audit, slug, unitMajor).some(
+    (row) => row.unit === unit,
+  );
+}
+
+// True while a guard refusal about `stage` for `unit` still stands: the engine
+// has asked which way on, and the remedies it offers (a recovery review, a
+// fresh summary) are then the way, so the start-receipt guard stands aside for
+// them. Read from the refusal record, as the recovery ask itself is, so it
+// holds with or without a chat session's directive marker.
+export function guardRecoveryAskOpenFor(
+  projectDir: string,
+  stateContent: string,
+  stage: string,
+  unit: string,
+): boolean {
+  const record = readGuardRefusalRecord(guardRefusalPath(projectDir, stage, unit));
+  if (record === null) return false;
+  const closed = parseCheckboxes(stateContent).some(
+    (entry) => entry.slug === stage && (entry.state === "completed" || entry.state === "skipped"),
+  );
+  if (closed) return false;
+  const events = readAuditShardEvents(projectDir);
+  return record.resetToken === guardRefusalResetToken(projectDir, stage, unit, events) &&
+    (record.pendingApproval ?? "") === guardRefusalApprovalToken(events, stage, unit);
+}
+
+// A per-Unit stage's records hang off the Unit's start receipt: a question, a
+// summary confirmation or a review recorded for a Unit never started leaves a
+// gate that can only refuse the Unit later (UNIT_COMPLETION_MISSING), so the
+// missing start is named at the first record instead. It guards team-owned
+// Units only: a scoped checkout's gate is the one that cannot recover from the
+// missing receipt, and the solo walk's own recovery reviews (a hand edit of an
+// approved Unit's document, a redo) are requested before any new start. The
+// guard also stands aside for a single-stage run, a stage-major walk, an
+// autonomous swarm Unit, while a guard refusal about the Unit still stands (its
+// remedies are then the way on), and where `unit start` would itself be refused
+// (the engine takes a step whose files are written as done and asks about it
+// instead), so the step it names always works.
+function refuseWithoutUnitStart(
+  pd: string,
+  stage: string,
+  unit: string,
+  single: boolean,
+  what: string,
+  refuse: (message: string) => never,
+): void {
+  if (single) return;
+  const node = loadStageGraphAll().find((entry) => entry.slug === stage);
+  if (!node || !isPerUnitStage(node)) return;
+  const state = existsSync(stateFilePath(pd)) ? readFileSync(stateFilePath(pd), "utf-8") : "";
+  if (!isTeamUnitOwnership(state)) return;
+  // Stage-major may route the stage as a wave, which has no start (`unit start`
+  // refuses there).
+  if (getField(state, "Construction Iteration")?.trim() !== "unit-major") return;
+  if (isAutonomousSwarmStage(pd, state, node)) return;
+  if (unitLifecycleRecorded(pd, stage, unit) || guardRecoveryAskOpenFor(pd, state, stage, unit)) return;
+  // The plan question comes before the start can be recorded (no run-stage is
+  // routed while it is open), so its answer is never what the guard refuses.
+  if (stage === "code-generation" && planApprovalAsk().planApprovalQuestionOpenFor(pd, unit)) return;
+  if (!unitStartRouted(pd, stage, unit)) return;
+  refuse(
+    `Cannot ${what} for "${stage}" Unit "${unit}": the Unit has not been started for this stage, ` +
+      "so nothing can be recorded against it. Run " +
+      `\`${aidlcToolInvocation("state")} unit start --stage ${stage} --unit ${unit}\` first, then ${what} again.`,
+  );
+}
+
 function refuseReviewGuard(
   projectDir: string,
   refusal: GuardRefusal,
@@ -3311,6 +4153,17 @@ const REVIEW_IN_FLIGHT: ReadonlySet<string> = new Set(["in-progress", "awaiting-
 
 function stageBox(state: string, stage: string): string | undefined {
   return parseCheckboxes(state).find((row) => row.slug === stage)?.state;
+}
+
+// Whether the stage's latest review lists a finding as New or still open
+// (Unresolved). A review that finished after the person's reply brings such a
+// finding to them at the gate, so that reply stands for nothing it lists: the
+// recovery pass's note (reviewVerdictStep) and an approval naming the reply
+// (gateShownToNamedReply) read this one rule. An unknown stage counts as one.
+export function reviewHasUnseenFinding(pd: string, slug: string): boolean {
+  const reviewed = loadStageGraphAll().find((stage) => stage.slug === slug);
+  return reviewed === undefined || readReviewArtifactContexts(pd, reviewed).some((context) =>
+    context.findings.some((finding) => finding.status === "New" || finding.status === "Unresolved"));
 }
 
 // The agent's next step after a stage's verdict is recorded (#2400). The
@@ -3421,11 +4274,8 @@ export function reviewVerdictStep(
   // another chat is not named: the agent here never saw its words. A pass with
   // a finding they have not seen (a NOT-READY one, or a READY one with a minor
   // point) brings it to them at the gate, with the brief.
-  const reviewed = loadStageGraphAll().find((stage) => stage.slug === flags.stage);
-  const unseen = () => reviewed === undefined || readReviewArtifactContexts(pd, reviewed).some((context) =>
-    context.findings.some((finding) => finding.status === "New" || finding.status === "Unresolved"));
   if (request.recovery && box === "awaiting-approval" && verdict === "READY" &&
-    personRepliedSinceGateShown(pd, { stage: flags.stage }) === true && !unseen()) {
+    personRepliedSinceGateShown(pd, { stage: flags.stage }) === true && !reviewHasUnseenFinding(pd, flags.stage)) {
     const replies = personsGateReply(pd, resolveInvokingSessionId(pd), flags.stage).replies;
     if (replies.length > 0) {
       const report = `orchestrate report --stage ${quoteCommandArgument(flags.stage)}`;
@@ -3571,7 +4421,7 @@ function handleReview(args: string[]): void {
         refuseReview(
           `Cannot record review for "${flags.stage}" unit "${flags.unit}": no authoritative ` +
             "unit DAG exists and no matching active or merged Bolt attempt was found. Run " +
-            `\`aidlc-bolt.ts start --name "${flags.unit}" --batch 1\` before retrying this ` +
+            `\`${aidlcToolInvocation("bolt")} start --name "${flags.unit}" --batch 1\` before retrying this ` +
             "per-unit review, or remove --unit and record a stage-level no-DAG review.",
         );
       }
@@ -3700,6 +4550,7 @@ function handleReview(args: string[]): void {
       const manifestPath = `${relativeRecordDir(pd, intent, space) ?? "aidlc"}/construction/${flags.unit}/${flags.stage}/source-manifest.json`;
       refuseReview(
         `Cannot record REVIEW_REQUESTED for "${flags.stage}": ${unitManifestRefusal(
+          pd,
           flags.unit as string,
           manifestPath,
           manifest,
@@ -3840,6 +4691,7 @@ function handleReview(args: string[]): void {
     if (!flags.iteration || !/^[1-9][0-9]*$/.test(flags.iteration)) {
       error("Starting a review requires --iteration <positive integer>.");
     }
+    let planLifted = false;
     // Construction walks its Units from Units Generation's units block, so a
     // block the engine cannot read is fixed before the review, while the
     // document can still change. Writing it is the agent's step, so it comes
@@ -3847,7 +4699,28 @@ function handleReview(args: string[]): void {
     // would have the agent tell the person a step to take.
     if (flags.stage === "units-generation" && flags.single !== "true") {
       const dag = resolveBoltDag(pd, intent, space);
-      if (dag.state === "malformed") {
+      // A team's revised plan is read against the Units it already landed or
+      // claimed (unitPlanRefusal) once the block itself reads. Dropping such a
+      // Unit is the person's call: the message they asked in (--person-asked
+      // --message, proved as the review-pass lift proves it) lifts that check,
+      // and the lift goes on the row.
+      let plan: { message: string | null; liftable: boolean; lifted: boolean } | null = null;
+      if (dag.state === "ok") {
+        let personAsked = false;
+        if (flags["person-asked"] === "true" && flags.message !== undefined) {
+          const proof = proveMessage(pd, flags.message, "request", { request: true });
+          if ("refusal" in proof) error(proof.refusal);
+          personAsked = messageSinceReviewRequest(
+            pd, flags.stage, flags.reviewer as string, flags.unit, proof.message, intent, space,
+          );
+        }
+        // Loaded only here: no other review request pays for the Unit tool.
+        const { unitPlanRefusal } = require("./aidlc-unit.ts") as typeof import("./aidlc-unit.ts");
+        plan = unitPlanRefusal(pd, personAsked);
+        planLifted = plan.lifted;
+      }
+      const repair = dag.state === "malformed" ? unitsBlockRepair(dag.reason, dag.detail) : plan?.message ?? null;
+      if (repair !== null) {
         const again = renderReviewRequestCommand({
           projectDir: pd,
           stage: flags.stage,
@@ -3855,9 +4728,12 @@ function handleReview(args: string[]): void {
           iteration: Number(flags.iteration),
           ...(retryPending ? { retryPending: true } : {}),
         });
+        const lift = plan?.liftable
+          ? ` If the person asked for this plan themselves, run it with --person-asked --message <id>${messageFill(pd)}.`
+          : "";
         console.log(JSON.stringify({
           kind: "print",
-          message: `${unitsBlockRepair(dag.reason, dag.detail)} Then run \`${again}\` again.`,
+          message: `${repair} Then run \`${again}\` again.${lift}`,
         }));
         return;
       }
@@ -3928,6 +4804,9 @@ function handleReview(args: string[]): void {
           mergedBoltUnits,
         } = context;
         workspaceStage = node.workspace_requires === true;
+        if (flags.unit !== undefined && !autonomousCandidate) {
+          refuseWithoutUnitStart(pd, flags.stage, flags.unit, flags.single === "true", "request a review", refuseReview);
+        }
         const { pendingStatus, teamGate } = admitReviewSummary(context, "review-request", requestChangeNotices);
         const expected = attempt.requestCount + 1;
         const sameSourceRecoveryScope =
@@ -4265,10 +5144,10 @@ function handleReview(args: string[]): void {
           return;
         }
         // A pending request whose outputs or source changed before its verdict
-        // can never finish: a retry re-dispatches the old bytes, and a verdict
-        // cannot bind to them. A new request at the same pass replaces it (and a
-        // replacement interrupted in turn is replaced the same way), so an
-        // interrupted review never leaves the stage with no way to be reviewed.
+        // is not retried: a retry re-dispatches the old bytes. A new request at
+        // the same pass replaces it (and a replacement interrupted in turn is
+        // replaced the same way), so an interrupted review never leaves the
+        // stage with no way to be reviewed.
         const replaceIteration = pendingStatus?.replaceable ? pendingStatus.iteration : null;
         if (replaceIteration !== null) {
           if (iteration !== replaceIteration) {
@@ -4314,6 +5193,21 @@ function handleReview(args: string[]): void {
           attempt.pendingIterations.size === 0 &&
           !recoverySpent;
         if (recoverySpent && changeAccepted() && boundStands()) refuseChangeAccepted(personAskedRetry());
+        // A pending request comes before the budget and the recovery slot: the
+        // stage is waiting on its verdict, not out of passes. Saying "include the
+        // findings" for a review that never returned sent conductors to a gate
+        // that refuses, and calling a recovery request still waiting for its
+        // verdict spent said its documents changed again when they had not.
+        if (attempt.pendingIterations.size > 0) {
+          const pending = [...attempt.pendingIterations].sort((a, b) => a - b);
+          refuseAttemptGuard(
+            "REVIEW_VERDICT_PENDING",
+            "A review request receives its verdict before another request starts.",
+            `Cannot start another review for "${flags.stage}" because iteration ` +
+              `${pending.join(", ")} is still waiting for a verdict. Record that verdict, or ` +
+              "repeat the same iteration with --retry-pending if the reviewer did not run.",
+          );
+        }
         if (scopeStale && recoverySpent && boundStands()) {
           const message = reviewRecoverySpentMessage(
               flags.stage,
@@ -4368,19 +5262,6 @@ function handleReview(args: string[]): void {
             "REVIEW_RECOVERY_ALREADY_REQUESTED",
             "Only one stale-receipt recovery request exists in an attempt.",
             message,
-          );
-        }
-        // A pending request comes before the budget: the stage is waiting on its
-        // verdict, not out of passes, and saying "include the findings" for a
-        // review that never returned sent conductors to a gate that refuses.
-        if (attempt.pendingIterations.size > 0) {
-          const pending = [...attempt.pendingIterations].sort((a, b) => a - b);
-          refuseAttemptGuard(
-            "REVIEW_VERDICT_PENDING",
-            "A review request receives its verdict before another request starts.",
-            `Cannot start another review for "${flags.stage}" because iteration ` +
-              `${pending.join(", ")} is still waiting for a verdict. Record that verdict, or ` +
-              "repeat the same iteration with --retry-pending if the reviewer did not run.",
           );
         }
         // The budget is measured against the attempt's own count ONLY (`expected`,
@@ -4438,7 +5319,7 @@ function handleReview(args: string[]): void {
         fields["Artifact Fingerprint"] = snapshot.fingerprint;
         requestId = mintReviewRequestId();
         fields["Request Id"] = requestId;
-        if (lifted) {
+        if (lifted || planLifted) {
           fields["Person Asked"] = "true";
           const reply = personsGateReply(pd, invokingChat(pd), flags.stage as string);
           if (reply.words) fields["Person Reply"] = reply.words;
@@ -4471,8 +5352,10 @@ function handleReview(args: string[]): void {
     const swarmUnit = flags.stage === "code-generation" && flags.unit ? swarmWorkerWorktreeMeta(pd) : null;
     // On Kiro (kiro-ide), while the reviewer read-scope check holds, this
     // review's reviewer is dispatched as a copy that carries its read scope; a
-    // replaced request's copy goes with it.
+    // replaced request's copy goes with it, and so does the copy of any review
+    // that is over without its verdict.
     if (replaces !== null) removeReviewCopy(pd, replaces);
+    sweepReviewCopies(pd, { intent, space });
     const copy = requestId === null ? null : prepareReviewCopy(pd, {
       requestId,
       reviewer: flags.reviewer,
@@ -4483,6 +5366,16 @@ function handleReview(args: string[]): void {
     // The reviewer is told which files another open piece of work in this
     // folder claims, as the build was, so it raises no finding about them.
     const otherWork = workspaceStage ? otherOpenWorkClaims(pd, flags.stage) : [];
+    // A Code Generation plan the person approved that changed and was built
+    // without asking them again: the reviewer is told, so the plan-approval
+    // record beside the plan does not read as a missing approval.
+    const planChange = flags.stage === "code-generation"
+      ? approvedPlanChangeReviewLine(pd, { unit: flags.unit ?? null }) : null;
+    // On Kiro CLI (V2) the reviewer of a team's build that follows the lead's
+    // rules gets them only through its brief.
+    // A request is not a step: a brief handed out before may still name the file.
+    const leadBrief = kiroLeadRulesBrief(pd, { removeUnused: false });
+    const leadLine = leadBrief !== null && "file" in leadBrief ? leadRulesBriefLine(leadBrief.file) : null;
     console.log(JSON.stringify({
       emitted: "REVIEW_REQUESTED",
       stage: flags.stage,
@@ -4497,7 +5390,14 @@ function handleReview(args: string[]): void {
         reviewFile ?? "the review file this request opened",
         recordVerdict,
         dispatchAgent,
-        otherWork.length > 0 ? otherWorkNote(otherWork, "review") : undefined,
+        [
+          // The request that made the review file's folder says so where it
+          // hands over the path; no persona or protocol repeats it.
+          ...(reviewFile === null ? [] : [`Your review file is ${reviewFile} (its folder already exists).`]),
+          ...(otherWork.length > 0 ? [otherWorkNote(otherWork, "review")] : []),
+          ...(planChange === null ? [] : [planChange]),
+          ...(leadLine === null ? [] : [leadLine]),
+        ],
       ),
       ...(retried ? { retry: "pending-request" } : {}),
       ...(upgraded ? { upgrade: "legacy-request" } : {}),
@@ -4597,6 +5497,7 @@ function handleReview(args: string[]): void {
         const manifestPath = `${relativeRecordDir(pd, intent, space) ?? "aidlc"}/construction/${flags.unit}/${flags.stage}/source-manifest.json`;
         refuseReview(
           `Cannot record review for "${flags.stage}": ${unitManifestRefusal(
+            pd,
             flags.unit as string,
             manifestPath,
             manifest,
@@ -4928,7 +5829,16 @@ function handleReview(args: string[]): void {
               "request with --retry-pending before recording the verdict.",
           );
         }
-        const sourceMoved = !sameWorkspaceSource(requestBinding.sourceFingerprint, sourceFingerprint);
+        let sourceMoved = !sameWorkspaceSource(requestBinding.sourceFingerprint, sourceFingerprint);
+        // Under strict, what moved is read against the listing the request kept
+        // (reviewedSourceMoved): a file Git ignores and HEAD does not track, such
+        // as a test run's output, is not a change to the reviewed source.
+        let requestedListing: string | undefined;
+        if (sourceMoved && !changesAccepted && sourceState !== null) {
+          const requested = readWorkspaceSourceSnapshot(pd, flags.stage as string, requestBinding.sourceFingerprint as string);
+          ({ moved: sourceMoved, listing: requestedListing } =
+            reviewedSourceMoved(pd, flags.stage as string, requested, sourceState, intent, space));
+        }
         if (sourceMoved && !changesAccepted) {
           refuseReview(
             `Refusing REVIEW_COMPLETED for "${flags.stage}": workspace source changed after ` +
@@ -4942,13 +5852,14 @@ function handleReview(args: string[]): void {
         fields["Request Source Fingerprint"] = sourceFingerprint;
         fields["Source Fingerprint"] = sourceFingerprint;
         // The listing the reviewer saw, so the completion can tell an AI-DLC
-        // update after the review from a change to source. Only when the source
-        // did not move during the review: a move kept under relaxed or off is
-        // still said at the gate. Without it the completion compares
-        // fingerprints, so a failed write never fails the verdict.
+        // update after the review from a change to source; under strict, the
+        // request's when only files Git ignores moved. None when the source
+        // moved otherwise: a move kept under relaxed or off is still said at
+        // the gate. Without it the completion compares fingerprints, so a
+        // failed write never fails the verdict.
         if (sourceState !== null && !sourceMoved) {
           try {
-            fields["Source Listing"] = writeBaselineSourceSnapshot(pd, flags.stage as string, sourceState.listing, intent, space);
+            fields["Source Listing"] = requestedListing ?? writeBaselineSourceSnapshot(pd, flags.stage as string, sourceState.listing, intent, space);
           } catch {
             // Left out: fingerprints decide.
           }
@@ -5128,6 +6039,19 @@ function handleReview(args: string[]): void {
       }
       fields["Review Record"] = slot.recordRelative;
       fields["Review Record Digest"] = reviewRecordDigest(serialized);
+      // The build this verdict covers was finished under the Testing Contract
+      // in force now; the completion reads it to tell a practice kept at the
+      // gate from a contract that moved while the build ran. A swarm worker's
+      // checkout (swarmWorkerWorktreeMeta) resolves its own memory while its
+      // approval may read the parent's, so its verdict records none and its
+      // completion is held for a moved contract, as with no contract on record.
+      // A delegated approval also never reads the field
+      // (codeGenerationApprovalArtifacts), which covers a worker checkout whose
+      // meta does not validate. A person's own Unit worktree records it.
+      const reviewedContract = flags.stage === "code-generation" && swarmWorkerWorktreeMeta(pd) === null
+        ? reviewedTestingContract(pd, flags.unit ?? null)
+        : null;
+      if (reviewedContract !== null) fields[REVIEW_TESTING_CONTRACT_FIELD] = reviewedContract;
       recordPath = slot.recordRelative;
       emitAudit(pd, "REVIEW_COMPLETED", fields, intent, space);
       // The draft was the reviewer's input; the record now holds it. The
@@ -5189,8 +6113,12 @@ function handleReview(args: string[]): void {
   // the reviewer-scope hook reads it. Remove that one too, when it is this
   // review's own record; another Unit's review keeps its window.
   removeParentReviewerDispatch(pd, { reviewer: flags.reviewer, stage: flags.stage, unit: flags.unit });
-  // The verdict closes the request, so its reviewer copy (Kiro) goes too.
+  // The verdict closes the request, so its reviewer copy (Kiro) goes too, with
+  // the copy of any review that is over without its verdict.
+  // removeReviewCopy deletes by the request's name whatever the layout reads
+  // now; the sweep reads the ledger.
   removeReviewCopy(pd, fields["Request Id"]);
+  sweepReviewCopies(pd, { intent, space });
 
   const agentNote = recorded.context === undefined
     ? null
@@ -5220,17 +6148,27 @@ function logUsage(subcommand: string | undefined): string {
     decision: [
       `${invoke("decision")} --stage <slug> --decision '<the question>' --options '<choice>,<choice>'`,
       "  Records a question before it is shown to the person. Required: --stage, --decision.",
-      "  When a choice holds a comma, start the list with | and separate the choices with it: \"|<choice>|<choice>\".",
+      "  When a choice holds a comma, pass each choice as its own --option '<choice>' in place of --options; when one holds a $ or a backtick, write the choices one a line to <record>/.aidlc-engine/answer-text/options.txt and pass --options-file .aidlc-engine/answer-text/options.txt.",
       `  --checkpoint: ${DECISION_CHECKPOINTS.join(", ")}. An ordinary question, the learnings one included, takes none.`,
       `  Options: ${flags(DECISION_OPTIONS)}`,
     ],
     answer: [
-      `${invoke("answer")} --stage <slug> --details "<the person's exact choice>"`,
-      "  Records the person's answer. Required: --stage, and --details or --details-file.",
+      `${invoke("answer")} --stage <slug> --details '<their exact choice>'`,
+      "  Records the person's answer. Required: --stage, and --details, --details-file or --request-file.",
       `  --checkpoint: ${ANSWER_CHECKPOINTS.join(", ")}. Use the one its question was recorded with.`,
       `  Options: ${flags(ANSWER_OPTIONS)}`,
     ],
     answers: [`${invoke("answers")} --stage <slug> [--unit <unit>]`, "  Lists the answers recorded for a stage."],
+    install: [
+      `${invoke("install")} <package>... --message <id>`,
+      "  Records that the person's message asked to install these system packages, so the install check runs that " +
+        "install. Required: a package and --message.",
+    ],
+    change: [
+      `${invoke("change")} --message <id>`,
+      "  Records that the person's message asked for a change to the Unit built and approved here, so that change goes " +
+        "through before its push. Required: --message.",
+    ],
     link: [
       `${invoke("link")} --stage <slug> --link <agent> [--repo <repo>] [--artifact <path>] [--single]`,
       "  Records that a declared pipeline link returned. Runs in the active workspace (no --intent or --space).",
@@ -5252,6 +6190,8 @@ let projectDir: string | undefined;
 let readOnlyCommand = false;
 
 export function main(argv: string[]): void {
+  // A turn Claude Code started itself is settled before this command reads a turn.
+  settleClaudeTurnsFirst(resolveProjectDir(projectDirFlag(argv)));
   const rawArgs = argv;
 
   // Extract --project-dir
@@ -5269,6 +6209,9 @@ export function main(argv: string[]): void {
   if (subcommand === undefined || asksForHelp([subcommand])) printUsageAndExit(logUsage(undefined));
   if (asksForHelp(filteredArgs.slice(1))) printUsageAndExit(logUsage(subcommand));
   readOnlyCommand = subcommand === "answers";
+  // What the chat records here (a decision, an answer, a link, a review, an install asked for) is its
+  // step on the work (chatTookStepHere); reading the answers is not.
+  if (!readOnlyCommand) chatTookStepHere(resolveProjectDir(projectDir));
   if (subcommand === "decision" || subcommand === "answer") {
     refuseSplitValues(subcommand, rawArgs);
   }
@@ -5287,6 +6230,12 @@ export function main(argv: string[]): void {
       case "link":
         handleLink(filteredArgs.slice(1));
         break;
+      case "install":
+        handleInstall(filteredArgs.slice(1));
+        break;
+      case "change":
+        handleChange(filteredArgs.slice(1));
+        break;
       case "review":
         // One review command runs the review accounting per unit, each pass
         // recomputing the whole-tree source identity. Share one computation
@@ -5296,8 +6245,9 @@ export function main(argv: string[]): void {
         );
         break;
       default:
-        error(`Unknown subcommand: ${subcommand}. Valid: decision, answer, answers, link, review`);
+        error(`Unknown subcommand: ${subcommand}. Valid: decision, answer, answers, link, review, install, change`);
     }
+    spendRequestFile();
     // The stage's work went on through the record, not through `next`: on the
     // hosts with no transcript, the Stop hook reads that from the engine mark.
     // Advisory: a mark that is not written never fails the recorded answer.
@@ -5344,9 +6294,10 @@ function error(msg: string, changeNotices: readonly string[] = []): never {
 }
 
 if (import.meta.main) {
-  // Kiro IDE's Command Prompt terminal: the tool runs itself as a child behind
-  // a pointer line (commandPromptReplyTee), or notes at exit a reply Kiro
-  // dropped, and rejoins the quote pair cmd.exe left on the words. Loaded only
+  // Kiro IDE's terminal in Command Prompt, or where Kiro's shell integration
+  // did not load: the tool runs itself as a child behind a pointer line
+  // (commandPromptReplyTee); in Command Prompt it also notes at exit a reply
+  // Kiro dropped and rejoins the quote pair cmd.exe left on the words. Loaded only
   // in Kiro's terminal, so the dispatcher's front gate and the lean projections
   // keep their import graph.
   if (process.env.TERM_PROGRAM === "kiro" && (process.platform === "win32" || process.env.AIDLC_TEST_KIRO_IDE_SETTINGS)) {

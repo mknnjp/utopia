@@ -69,7 +69,7 @@ Classify based on the scanner's evidence:
 Signals are evaluated at the root first; if none fires, the nested-project fallback re-evaluates the same signals in candidate container directories up to three levels below the root (see Step 2).
 
 **Brownfield** — ANY of these indicators present:
-- Source code files exist (`.js`, `.ts`, `.jsx`, `.tsx`, `.py`, `.java`, `.go`, `.rs`, `.rb`, `.cs`, `.cpp`, `.c`, `.kt`, `.swift`, `.php`)
+- Source code files exist (`.js`, `.ts`, `.jsx`, `.tsx`, `.py`, `.java`, `.go`, `.rs`, `.rb`, `.cs`, `.cpp`, `.c`, `.kt`, `.swift`, `.php`), scripts included (`.sh`, `.bash`, `.zsh`, `.ksh`, `.ps1`, `.psm1`), infrastructure code included (`.tf`, `.hcl`, `.bicep`; Terraform's `.terraform.lock.hcl` is not counted)
 - Application framework configuration detected (next.config, vite.config, angular.json, etc.)
 - Package manifest with application dependencies (package.json with non-dev deps, requirements.txt, Cargo.toml, go.mod, pom.xml, etc.)
 - Application source directories exist (src/, app/, lib/, pages/, components/)
@@ -88,7 +88,7 @@ Does NOT make a project brownfield: README, .gitignore, LICENSE, editor configs,
 The deterministic scanner applies the rules in Step 3 directly. The person's word on what the work is wins over the scan, and `Project Type Source` records who decided (`workspace scan` or `you`):
 
 - At the start, `/aidlc --project-type brownfield` (or `greenfield`) with the request sets the type; the scan still fills in languages, frameworks, and build system.
-- Later, when the person says in their own words that the work is on existing code, or is a new project (for example a `create-next-app` scaffold they intend to treat as new), run `bun .aidlc/tools/aidlc.ts engine orchestrate next --project-type brownfield` (or `greenfield`). The engine scans the folder again, records the type as theirs, refreshes Workspace State, and for existing code records repos added since creation and puts Reverse Engineering back on the plan; when the workflow is already past it, Reverse Engineering runs next and the workflow then returns to the stage the person was on. Never edit `Project Type` by hand.
+- Later, when the person says in their own words that the work is on existing code, or is a new project (for example a `create-next-app` scaffold they intend to treat as new), run `aidlc engine orchestrate next --project-type brownfield` (or `greenfield`). The engine scans the folder again, records the type as theirs, refreshes Workspace State, and for existing code records repos added since creation and puts Reverse Engineering back on the plan; when the workflow is already past it, Reverse Engineering runs next and the workflow then returns to the stage the person was on. Never edit `Project Type` by hand.
 - When the scan set the work up as a new project and the folder gains code before Construction, `next` asks the person once which it is. Either answer is recorded as theirs, so it is not asked again.
 
 ### Step 5: Identify Technology Stack

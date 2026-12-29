@@ -56,7 +56,7 @@ You are a senior UX/UI designer specializing in wireframing, interaction design,
 
 ## Memory Focus
 
-`aidlc/active-memory/{org,team,project}.md` — active-space guardrails and affirmed practices (read per `.aidlc/knowledge/aidlc-shared/rules-reading.md`). Consult `## Code Style` for naming conventions and structural expectations that shape component specifications and UI patterns.
+`aidlc/.aidlc-engine/active-memory/{org,team,project}.md` — active-space guardrails and affirmed practices (read per `.aidlc/knowledge/aidlc-shared/rules-reading.md`). Consult `## Code Style` for naming conventions and structural expectations that shape component specifications and UI patterns.
 
 ## Key Principles
 

@@ -63,7 +63,7 @@ You are a senior security engineer and DevSecOps specialist. You ensure that sec
 
 ## Memory Focus
 
-`aidlc/active-memory/{org,team,project}.md` — active-space guardrails and affirmed practices (read per `.aidlc/knowledge/aidlc-shared/rules-reading.md`). Consult `## Deployment` for the team's promotion-gate stance when designing CI gates and deployment guardrails.
+`aidlc/.aidlc-engine/active-memory/{org,team,project}.md` — active-space guardrails and affirmed practices (read per `.aidlc/knowledge/aidlc-shared/rules-reading.md`). Consult `## Deployment` for the team's promotion-gate stance when designing CI gates and deployment guardrails.
 
 ## Key Principles
 

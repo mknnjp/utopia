@@ -215,9 +215,7 @@ export function clearSwitchCommand(
  *   start, the engine's next step). The agent runs the command if they want it.
  * - `statement`: they just turned it off themselves, so the line states that the
  *   way back is there. Putting their own decision back to them as a question
- *   asks them to think again about what they decided a moment ago. The switch's
- *   own line may still offer a wider place (widerPlaceOffer), which is a new
- *   choice, not their decision put back to them.
+ *   asks them to think again about what they decided a moment ago.
  * - `command`: nobody is listening (`config flags --show`, a doctor fix line), so
  *   the one command that turns it back on is named instead of an offer.
  */
@@ -225,19 +223,19 @@ export type SwitchWayBack = "offer" | "statement" | "command";
 
 /**
  * The one question a check's switch line ends with when a wider place would
- * change something: the whole project after this piece of work, this whole
- * machine after this project. None for a check with no switch of that kind,
- * where the environment decides, where a settings file already keeps it off
- * there (any file, for the project; the machine's, for the machine), for a
- * command run at the person's own terminal, where no chat is there to answer,
- * or after a piece of work's switch while that work asks nothing more
+ * change something: the whole project after this piece of work. A switch for
+ * this project offers nothing wider: this machine reaches every project on it,
+ * so it is set only when the person asks for it. None for a check with no
+ * switch of that kind, where the environment decides, where a settings file
+ * already keeps it off, for a command run at the person's own terminal, where
+ * no chat is there to answer, or while that work asks nothing more
  * (workAsksNothing), its state given as `from.work`.
  * The agent relays it as written and, on a yes, sets it there.
  */
 export function widerPlaceOffer(
   projectDir: string,
   name: string | undefined,
-  from: { work: string } | "project",
+  from: { work: string },
   env: NodeJS.ProcessEnv = process.env,
 ): string | null {
   if (name === undefined || !(PERSON_CHECK_SWITCHES as readonly string[]).includes(name)) return null;
@@ -249,12 +247,9 @@ export function widerPlaceOffer(
       return false;
     }
   };
-  if (from !== "project") {
-    return workAsksNothing(from.work) || (["local", "project", "global"] as const).some(recordedIn)
-      ? null
-      : "Do you want it off for the whole project instead?";
-  }
-  return recordedIn("global") ? null : "Do you want it off for this whole machine instead?";
+  return workAsksNothing(from.work) || (["local", "project", "global"] as const).some(recordedIn)
+    ? null
+    : "Do you want it off for the whole project instead?";
 }
 
 // True while the person keeps both of a piece of work's own questions off as
@@ -272,8 +267,9 @@ function workAsksNothing(stateContent: string): boolean {
 
 /**
  * What `config flags --bypass` says for a check the person asked to turn off
- * that a settings file already keeps off at that place: that it is, and the
- * one wider-place offer. Empty for anything else (the command's own line).
+ * that a settings file already keeps off at that place: that it is, or that
+ * the environment outranks the recording (overriddenRecordingLine). Empty for
+ * anything else (the command's own line).
  */
 export function alreadyOffLines(
   projectDir: string,
@@ -291,9 +287,38 @@ export function alreadyOffLines(
       held = false;
     }
     if (!held) return [];
-    const offer = target === "global" ? null : widerPlaceOffer(projectDir, name, "project", env);
-    return [`The ${label}${settingPurpose(label)} is already off ${where(target)}.${offer ? ` ${offer}` : ""}`];
+    const overridden = overriddenRecordingLine(projectDir, name, label, target, env, true);
+    if (overridden !== null) return [overridden];
+    return [`The ${label}${settingPurpose(label)} is already off ${where(target)}.`];
   });
+}
+
+/**
+ * The line for a check the person asked to turn off that a settings file now
+ * records off, while a variable of the switch's name set to anything but 1 is
+ * in the environment: it decides over the files, as resolveProjectFlag reads
+ * it, so the recording does not turn the check off. It never says the check is
+ * on, since the open piece of work can still keep it off, and never prints the
+ * variable's value. Like the switch's own line it ends with the way back,
+ * which from a chat is the whole print. `unchanged`: nothing was written, so
+ * no change line names the clear, and at the person's own terminal this line
+ * names it for the file that records it. Null otherwise.
+ */
+function overriddenRecordingLine(
+  projectDir: string,
+  name: string,
+  label: string,
+  target: SettingsTarget,
+  env: NodeJS.ProcessEnv,
+  unchanged: boolean,
+): string | null {
+  if (!Object.hasOwn(env, name) || env[name] === "1") return null;
+  const back = unchanged && commandAtPersonsTerminal(env)
+    ? `To clear the recording: ${clearSwitchCommand(name as RecordableProjectBypass, projectDir, undefined, target)}`
+    : "You can clear the recording any time.";
+  return `The ${label}${settingPurpose(label)} is recorded off ${where(target)}, but ${name} is set to something ` +
+    "other than 1 in the environment this command ran in, and it decides over the settings files, so the recording " +
+    `does not turn the check off. Start the editor or CLI without ${name} for the recording to turn the check off. ${back}`;
 }
 
 /**
@@ -622,9 +647,11 @@ export function markSwitchOffNoticesSaid(projectDir: string, env: NodeJS.Process
 /**
  * Record how `config flags` changed the switches in one settings file, after
  * the write succeeded, and return what the person should read now: a line for
- * each check it turned off, and one for each it turned back on. A caller that
- * already names the other files still recording a cleared switch passes
- * `otherFiles: false`, so the person reads that once. `message` is the id the
+ * each check it turned off, and one for each it turned back on. A check it
+ * recorded off that the environment keeps from turning off gets the line that
+ * says so (overriddenRecordingLine). A caller that already names the other
+ * files still recording a cleared switch passes `otherFiles: false`, so the
+ * person reads that once. `message` is the id the
  * command named with `--message`, the message the person asked in.
  */
 export function recordSwitchChange(
@@ -674,13 +701,14 @@ export function recordSwitchChange(
   const off = switchesOff(projectDir, env);
   // They ran the command that turned these off a moment ago, so each line states
   // where that leaves them and that the way back is there, and puts nothing of
-  // theirs back to them; it ends with the one wider place, when there is one.
+  // theirs back to them.
   const lines = off.filter((item) => added.includes(item.name))
-    .map((item) => {
-      const line = switchOffLine(item, new Date(), "statement");
-      const offer = item.target === "global" ? null : widerPlaceOffer(projectDir, item.name, "project", env);
-      return offer ? `${line} ${offer}` : line;
-    });
+    .map((item) => switchOffLine(item, new Date(), "statement"));
+  for (const name of added) {
+    const label = PERSON_CHECK_SWITCH_LABELS[name];
+    const overridden = label === undefined ? null : overriddenRecordingLine(projectDir, name, label, target, env, false);
+    if (overridden !== null) lines.push(overridden);
+  }
   // "On again" only when nothing else still keeps the check off.
   for (const name of removed) {
     const label = PERSON_CHECK_SWITCH_LABELS[name] ?? name;

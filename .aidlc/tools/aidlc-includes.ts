@@ -15,8 +15,8 @@
 //   - Codex has no include: the engine hands each step its rules.
 //
 // Every include but Kiro IDE's (kiroIdeSteering reads the memory files
-// themselves) names ONE fixed, git-ignored location, aidlc/active-memory/
-// (ACTIVE_MEMORY_DIR): a copy of the active space's memory files that the
+// themselves) names ONE fixed, git-ignored location,
+// aidlc/.aidlc-engine/active-memory/ (ACTIVE_MEMORY_DIR): a copy of the active space's memory files that the
 // engine refreshes (refreshActiveMemory) at session start, on a space switch,
 // when a specialist is dispatched, and with each step whose rules
 // it sends in full. So a space switch changes no tracked file: the committed
@@ -27,12 +27,14 @@
 // directly and never needs the copy.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 import {
   assertProjectionPathHasNoSymlinks,
   jsonEntriesIsSafe,
+  KIRO_IDE_STEERING,
   managedBlockIsSafe,
+  managedBlockMarkers,
   mergeBlock,
   mergeJsonEntries,
   type ProjectionDescriptor,
@@ -42,8 +44,8 @@ import {
   rootIntegrationTarget,
   unionBlocks,
 } from "./aidlc-distribution.ts";
-import { activeSpace, sessionsDir, writeFileAtomic } from "./aidlc-lib.ts";
-import { discoverProjectHarnesses, runtimeHarnessName } from "./aidlc-runtime-paths.ts";
+import { activeSpace, isAidlcAgentFile, sessionsDir, writeFileAtomic } from "./aidlc-lib.ts";
+import { discoverProjectHarnesses, ensureWorkspaceEngineFolder, kiroTreeLayout, runtimeHarnessName } from "./aidlc-runtime-paths.ts";
 
 /** Workspace-relative POSIX memory path for a space: `aidlc/spaces/<space>/memory`.
  *  POSIX separators — these strings live in include files read identically on
@@ -64,7 +66,7 @@ function spaceMemoryRel(space: string): string {
 // A memory too large to put in every chat keeps the reference form, and the
 // engine then sends the rules with each step, as it does on every tool.
 
-export const KIRO_IDE_STEERING = ".kiro/steering/aidlc-active-memory.md";
+export { KIRO_IDE_STEERING };
 
 // The rule layers, in the order the memory resolver applies them; any other
 // Markdown file beside them or under phases/ follows, sorted.
@@ -241,21 +243,95 @@ export function trackedKiroIdeSteeringAsk(projectDir: string): string {
 
 /** Where the harness includes read the active space's method from: a copy of
  *  `aidlc/spaces/<space>/memory/`, git-ignored and refreshed by the engine. */
-export const ACTIVE_MEMORY_DIR = "aidlc/active-memory";
+export const ACTIVE_MEMORY_DIR = "aidlc/.aidlc-engine/active-memory";
+/** Where an earlier release's includes read it. Right after `aidlc update`, a
+ *  chat already open (no session start yet) runs this release against those
+ *  includes, so the copy is written there too until the refresh re-points them. */
+export const EARLIER_ACTIVE_MEMORY_DIR = "aidlc/active-memory";
 
-function activeMemoryCopyDir(projectDir: string): string {
-  return join(projectDir, ...ACTIVE_MEMORY_DIR.split("/"));
+// The file each harness's include is in, as AI-DLC ships it (opencode.json is
+// looked up as its integration target).
+const INCLUDE_FILES = [".claude/rules/aidlc.md", ".kiro/agents/aidlc.json", "AGENTS.md", ".cursor/rules/aidlc.mdc"];
+
+/** Each copy folder the project's installed includes name, by their text:
+ *  this release's, an earlier release's, or both while one harness is
+ *  refreshed and another is not; this release's when none names either. */
+export function activeMemoryCopyDirs(projectDir: string): string[] {
+  const texts = [...INCLUDE_FILES, rootIntegrationTarget(projectDir, "opencode.json")]
+    .map((rel) => readSafe(join(projectDir, rel)) ?? "");
+  const workers = kiroWorkerResources(projectDir);
+  const named = [ACTIVE_MEMORY_DIR, EARLIER_ACTIVE_MEMORY_DIR]
+    .filter((dir) => texts.some((text) => text.includes(`${dir}/`)) || workers.includes(`file://${dir}/**/*.md`));
+  return named.length > 0 ? named : [ACTIVE_MEMORY_DIR];
+}
+
+/** Whether `name` is a Kiro CLI roster worker in `agentsDir`: the shared
+ *  delivery hook's installed Markdown roster, plugin personas included, with
+ *  the composer exempt. JSON-only helpers are not, even under the aidlc-
+ *  prefix. The one test for both the dispatch check and the copy folders. */
+export function isKiroRosterWorker(agentsDir: string, name: string): boolean {
+  const persona = join(agentsDir, `${name}.md`);
+  return /^[a-z0-9][a-z0-9-]*-agent$/.test(name) && name !== "aidlc-composer-agent" &&
+    existsSync(persona) && isAidlcAgentFile(persona);
+}
+
+// On Kiro CLI's agent-JSON layout every worker preloads the copy through the
+// resources of its own agents/<name>.json, and a refresh keeps the files Kiro
+// upgraded, so a worker can name another folder than aidlc.json does. Only
+// roster workers count (isKiroRosterWorker): a person's own agent reading a
+// copy folder does not make AI-DLC manage it. Kiro's `.json.bak` backups, and JSON a move to the Markdown layout left,
+// are not read.
+function kiroWorkerResources(projectDir: string): string[] {
+  if (kiroTreeLayout(join(projectDir, ".kiro")) !== "agent-v1") return [];
+  let names: string[];
+  try {
+    names = readdirSync(join(projectDir, ".kiro", "agents"), { withFileTypes: true })
+      // A linked agent file is read where it points, as Kiro reads it.
+      .filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && entry.name.endsWith(".json"))
+      .map((entry) => entry.name)
+      .filter((name) => isKiroRosterWorker(join(projectDir, ".kiro", "agents"), name.slice(0, -".json".length)));
+  } catch {
+    return [];
+  }
+  return names.flatMap((name) => {
+    try {
+      const resources: unknown = (JSON.parse(readSafe(join(projectDir, ".kiro", "agents", name)) ?? "{}") as { resources?: unknown }).resources;
+      return Array.isArray(resources) ? resources.filter((entry): entry is string => typeof entry === "string") : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** The copy folder this harness's own include names (its chat reads that one). */
+export function chatActiveMemoryCopyDir(projectDir: string, harness: string): string {
+  const file = harness === "opencode"
+    ? rootIntegrationTarget(projectDir, "opencode.json")
+    : { claude: ".claude/rules/aidlc.md", kiro: ".kiro/agents/aidlc.json", copilot: "AGENTS.md", cursor: ".cursor/rules/aidlc.mdc" }[harness];
+  const text = file === undefined ? "" : readSafe(join(projectDir, file)) ?? "";
+  return text.includes(`${EARLIER_ACTIVE_MEMORY_DIR}/`) ? EARLIER_ACTIVE_MEMORY_DIR : ACTIVE_MEMORY_DIR;
+}
+
+function activeMemoryCopyDir(projectDir: string, dir: string = ACTIVE_MEMORY_DIR): string {
+  return join(projectDir, ...dir.split("/"));
 }
 
 function spaceMemoryDir(projectDir: string, space: string): string {
   return join(projectDir, ...spaceMemoryRel(space).split("/"));
 }
 
+const COPY_HEADER_START = "<!-- AI-DLC keeps this copy in step with ";
+
+// A file AI-DLC copied: its first line is the copy header.
+function isCopiedFile(path: string): boolean {
+  return (utf8Text(path) ?? "").startsWith(COPY_HEADER_START);
+}
+
 /** The first line of every copied file: the file to edit, so an edit made in
  *  the copy (by a person, or an agent that found it through an include path) is
  *  never lost without notice; the next refresh replaces the copy. */
 export function activeMemoryCopyHeader(space: string, rel: string): string {
-  return `<!-- AI-DLC keeps this copy in step with ${spaceMemoryRel(space)}/${rel}. Edit that file; this copy is replaced. -->\n`;
+  return `${COPY_HEADER_START}${spaceMemoryRel(space)}/${rel}. Edit that file; this copy is replaced. -->\n`;
 }
 
 // A file's text, or null when it is not UTF-8 (then it is not copied).
@@ -274,14 +350,19 @@ function copiedText(projectDir: string, space: string, rel: string): string | nu
 
 /** The copy's files that are not the memory files of `space` now, by their path
  *  under memory/: missing or different ones (the header line included), and ones
- *  the space no longer has. Empty when the copy is current. */
-export function activeMemoryCopyDrift(projectDir: string, space: string): string[] {
+ *  the space no longer has, except, in the earlier folder, a person's own file
+ *  AI-DLC did not copy there. Empty when the copy is current. */
+export function activeMemoryCopyDrift(projectDir: string, space: string, dir: string = ACTIVE_MEMORY_DIR): string[] {
   const source = spaceMemoryDir(projectDir, space);
-  const copy = activeMemoryCopyDir(projectDir);
+  const copy = activeMemoryCopyDir(projectDir, dir);
   const wanted = memoryLayerFiles(source).filter((rel) => utf8Text(join(source, rel)) !== null);
   return [
     ...wanted.filter((rel) => utf8Text(join(copy, rel)) !== copiedText(projectDir, space, rel)),
-    ...memoryLayerFiles(copy).filter((rel) => !wanted.includes(rel)),
+    // The earlier folder can hold a person's own files beside the copy: one
+    // the space does not have and AI-DLC did not copy is theirs, left as it is.
+    ...memoryLayerFiles(copy).filter((rel) =>
+      !wanted.includes(rel) && (dir !== EARLIER_ACTIVE_MEMORY_DIR || isCopiedFile(join(copy, rel)))
+    ),
   ];
 }
 
@@ -290,14 +371,53 @@ export function activeMemoryCopyDrift(projectDir: string, space: string): string
  *  Best effort: a file that cannot be copied leaves the chat to the rules the
  *  engine sends with each step, and never a write through a link. */
 export function refreshActiveMemoryCopy(projectDir: string, space: string): boolean {
-  const drift = activeMemoryCopyDrift(projectDir, space);
+  const dirs = activeMemoryCopyDirs(projectDir);
+  let changed = dirs.includes(EARLIER_ACTIVE_MEMORY_DIR) ? false : removeEarlierActiveMemoryCopy(projectDir);
+  for (const dir of dirs) {
+    if (dir === ACTIVE_MEMORY_DIR) ensureWorkspaceEngineFolder(projectDir);
+    if (writeActiveMemoryCopy(projectDir, space, dir)) changed = true;
+  }
+  return changed;
+}
+
+// The earlier release's copy once no include names it: only files AI-DLC wrote
+// there (their first line is the copy header), then each emptied folder.
+function removeEarlierActiveMemoryCopy(projectDir: string): boolean {
+  const copy = activeMemoryCopyDir(projectDir, EARLIER_ACTIVE_MEMORY_DIR);
+  if (!lstatSync(copy, { throwIfNoEntry: false })?.isDirectory()) return false;
+  let removed = false;
+  for (const rel of memoryLayerFiles(copy)) {
+    if (!isCopiedFile(join(copy, rel))) continue;
+    try {
+      rmSync(join(copy, rel));
+      removed = true;
+    } catch {
+      // Tried again at the next refresh.
+    }
+  }
+  for (const folder of [join(copy, "phases"), copy]) {
+    try {
+      rmdirSync(folder);
+      removed = true;
+    } catch {
+      // Not empty, or not there.
+    }
+  }
+  return removed;
+}
+
+function writeActiveMemoryCopy(projectDir: string, space: string, dir: string): boolean {
+  const drift = activeMemoryCopyDrift(projectDir, space, dir);
   if (drift.length === 0) return false;
-  const copy = activeMemoryCopyDir(projectDir);
+  const copy = activeMemoryCopyDir(projectDir, dir);
   let changed = false;
   for (const rel of drift) {
     const target = join(copy, rel);
+    // A person's own file in the earlier folder under a rule's name is theirs:
+    // never replaced (the chat reads it until they move it).
+    if (dir === EARLIER_ACTIVE_MEMORY_DIR && existsSync(target) && !isCopiedFile(target)) continue;
     try {
-      assertProjectionPathHasNoSymlinks(projectDir, `${ACTIVE_MEMORY_DIR}/${rel}`);
+      assertProjectionPathHasNoSymlinks(projectDir, `${dir}/${rel}`);
       const text = copiedText(projectDir, space, rel);
       if (text === null) {
         rmSync(target, { force: true });
@@ -320,7 +440,7 @@ export function refreshActiveMemoryCopy(projectDir: string, space: string): bool
 export function refreshActiveMemory(projectDir: string, space?: string): string[] {
   const sp = space ?? activeSpace(projectDir);
   const written: string[] = [];
-  if (refreshActiveMemoryCopy(projectDir, sp)) written.push(ACTIVE_MEMORY_DIR);
+  if (refreshActiveMemoryCopy(projectDir, sp)) written.push(...activeMemoryCopyDirs(projectDir));
   if (refreshKiroIdeSteering(projectDir, sp)) written.push(KIRO_IDE_STEERING);
   return written;
 }
@@ -338,14 +458,145 @@ function readSafe(path: string): string | null {
 // A copy runtime leaves the team's .gitignore and AGENTS.md out (a copy would
 // replace them) and ships AI-DLC's part of each in root-blocks. Where config
 // never ran (no harness in the project has its install record), this adds that
-// part with config's own rule, at the same two moments as the includes: after
-// the team's content, or as the whole file when there is none. A part that is
+// part with config's own rule, at the same two moments as the includes: where
+// mergeBlock puts it, or as the whole file when there is none. A part that is
 // exactly what a release shipped is brought up to date; a part the team
 // changed, and every file config or the Cursor installer manages, is left as
 // it is. Best-effort: a file that cannot be read or merged is skipped, never
 // corrupted, and nothing outside the project is read or written.
 export function addRootBlocks(projectDir: string): string[] {
   const written: string[] = [];
+  const { blocks, entries } = aidlcRootParts(projectDir);
+  for (const [path, part] of blocks) {
+    if (part.configured) continue;
+    const target = join(projectDir, path);
+    let current = "";
+    try {
+      assertProjectionPathHasNoSymlinks(projectDir, path);
+      const stat = lstatSync(target, { throwIfNoEntry: false });
+      if (stat && !stat.isFile()) continue;
+      if (stat) {
+        const bytes = readFileSync(target);
+        current = bytes.toString("utf-8");
+        if (!Buffer.from(current, "utf-8").equals(bytes)) continue;
+      }
+    } catch {
+      continue;
+    }
+    // A file the Cursor installer manages already holds AI-DLC's part, under
+    // that installer's own markers; it stays the installer's to update.
+    if (/^(?:# |<!-- )BEGIN AIDLC [A-Z]+/m.test(current)) continue;
+    const merged = mergeBlock(path, current, part.shipped, part.marker, part.legacy);
+    if (merged.error || merged.value === undefined || merged.value === current) continue;
+    if (merged.currentHash && !merged.currentBlockShipped) continue;
+    try {
+      assertProjectionPathHasNoSymlinks(projectDir, path);
+      writeFileAtomic(target, merged.value);
+      written.push(path);
+    } catch {
+      // Leave the file as it was; the next session or config tries again.
+    }
+  }
+  for (const [key, part] of entries) {
+    if (part.configured) continue;
+    // The team's file (the opencode.jsonc a team keeps, for opencode.json).
+    const path = rootIntegrationTarget(projectDir, key);
+    const target = join(projectDir, path);
+    let current = "";
+    try {
+      assertProjectionPathHasNoSymlinks(projectDir, path);
+      const stat = lstatSync(target, { throwIfNoEntry: false });
+      if (stat && (!stat.isFile() || stat.size > MAX_ENTRY_FILE_BYTES)) continue;
+      if (stat) {
+        const bytes = readFileSync(target);
+        current = bytes.toString("utf-8");
+        if (!Buffer.from(current, "utf-8").equals(bytes)) continue;
+      }
+    } catch {
+      continue;
+    }
+    // With no record, only entries that name AI-DLC's own folders are read
+    // as AI-DLC's; the team's keys and values stay theirs.
+    const merged = mergeJsonEntries(current, part.text, { kind: "none" });
+    if ("conflict" in merged || merged.text === current) continue;
+    try {
+      assertProjectionPathHasNoSymlinks(projectDir, path);
+      writeFileAtomic(target, merged.text);
+      written.push(path);
+    } catch {
+      // Leave the file as it was; the next session or config tries again.
+    }
+  }
+  dropOwnWorkingFilesIgnore(projectDir);
+  return written;
+}
+
+// While the lead's plan has not reached a teammate's clone (leadsPlanNotHere),
+// AI-DLC's part of the root .gitignore is not written there, as the lead's
+// share may bring that file. AI-DLC's own working files then keep out of git
+// by a file of their own in aidlc/: the aidlc/ entries of that part, anchored
+// there, and the file itself. It hides only what the root part hides, so the
+// teammate's own record shows and commits as anywhere; a file already there is
+// left as it is, and dropOwnWorkingFilesIgnore removes this one once the root
+// part is in.
+const OWN_WORKING_FILES_IGNORE = "aidlc/.gitignore";
+
+function ownWorkingFilesIgnoreText(shipped: string): string | null {
+  const entries = shipped.split(/\r?\n/)
+    .map((line) => /^(?:\*\*\/)?aidlc\/(\S.*)$/.exec(line.trim())?.[1])
+    .filter((entry): entry is string => entry !== undefined);
+  return entries.length === 0
+    ? null
+    : `# AI-DLC: its own working files here\n${[...entries, ".gitignore"].map((entry) => `/${entry}`).join("\n")}\n`;
+}
+
+export function ignoreOwnWorkingFiles(projectDir: string): void {
+  const text = ownWorkingFilesIgnoreText(aidlcRootParts(projectDir).blocks.get(".gitignore")?.shipped ?? "");
+  if (text === null) return;
+  const target = join(projectDir, ...OWN_WORKING_FILES_IGNORE.split("/"));
+  try {
+    assertProjectionPathHasNoSymlinks(projectDir, OWN_WORKING_FILES_IGNORE);
+    if (lstatSync(target, { throwIfNoEntry: false })) return;
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileAtomic(target, text);
+  } catch {
+    // Unwritten: git shows these files until the plan is here and the root part is written.
+  }
+}
+
+// Once AI-DLC's part is in the root .gitignore (written here, or brought by a
+// pull), the file ignoreOwnWorkingFiles wrote has done its work: it is removed
+// while it holds exactly what that wrote, so the root file's rules, the team's
+// own among them, reach these paths again. A file anyone changed stays.
+export function dropOwnWorkingFilesIgnore(projectDir: string): void {
+  const target = join(projectDir, ...OWN_WORKING_FILES_IGNORE.split("/"));
+  try {
+    if (!lstatSync(target, { throwIfNoEntry: false })?.isFile()) return;
+    const part = aidlcRootParts(projectDir).blocks.get(".gitignore");
+    if (!part) return;
+    const { begin, end } = managedBlockMarkers(".gitignore", part.marker);
+    const root = readSafe(join(projectDir, ".gitignore")) ?? "";
+    if (!root.includes(begin) || !root.includes(end)) return;
+    if (readSafe(target) !== ownWorkingFilesIgnoreText(part.shipped)) return;
+    assertProjectionPathHasNoSymlinks(projectDir, OWN_WORKING_FILES_IGNORE);
+    rmSync(target);
+  } catch {
+    // Kept: it hides only what the root part hides.
+  }
+}
+
+// AI-DLC's part of each root file it shares with the team, as this project's
+// harnesses ship it in root-blocks: a managed block (the shipped text, its
+// marker, the whole-file hashes of earlier releases) or a JSON file's entries,
+// keyed by the root file, and whether config ran for it (then config keeps
+// it). addRootBlocks writes them; publish and land read them to tell AI-DLC's
+// own write from the person's change.
+export interface AidlcRootParts {
+  blocks: Map<string, { shipped: string; marker: string; legacy: string[]; configured: boolean }>;
+  entries: Map<string, { text: string; configured: boolean }>;
+}
+
+export function aidlcRootParts(projectDir: string): AidlcRootParts {
   const parts = new Map<string, {
     integration: RootIntegration;
     contributors: Array<{ distribution: string; text: string }>;
@@ -358,7 +609,7 @@ export function addRootBlocks(projectDir: string): string[] {
   try {
     harnesses = discoverProjectHarnesses(projectDir);
   } catch {
-    return written;
+    return { blocks: new Map(), entries: new Map() };
   }
   for (const harness of harnesses) {
     const data = join(harness.root, "tools", "data");
@@ -411,70 +662,18 @@ export function addRootBlocks(projectDir: string): string[] {
       parts.set(integration.path, part);
     }
   }
+  const blocks: AidlcRootParts["blocks"] = new Map();
   for (const [path, part] of parts) {
-    if (part.configured) continue;
-    const shipped = part.integration.shared === "union"
-      ? unionBlocks(part.contributors)
-      : [...part.contributors].sort((left, right) => left.distribution.localeCompare(right.distribution))[0].text;
-    const target = join(projectDir, path);
-    let current = "";
-    try {
-      assertProjectionPathHasNoSymlinks(projectDir, path);
-      const stat = lstatSync(target, { throwIfNoEntry: false });
-      if (stat && !stat.isFile()) continue;
-      if (stat) {
-        const bytes = readFileSync(target);
-        current = bytes.toString("utf-8");
-        if (!Buffer.from(current, "utf-8").equals(bytes)) continue;
-      }
-    } catch {
-      continue;
-    }
-    // A file the Cursor installer manages already holds AI-DLC's part, under
-    // that installer's own markers; it stays the installer's to update.
-    if (/^(?:# |<!-- )BEGIN AIDLC [A-Z]+/m.test(current)) continue;
-    const merged = mergeBlock(path, current, shipped, part.integration.marker || basename(path), [...part.legacy]);
-    if (merged.error || merged.value === undefined || merged.value === current) continue;
-    if (merged.currentHash && !merged.currentBlockShipped) continue;
-    try {
-      assertProjectionPathHasNoSymlinks(projectDir, path);
-      writeFileAtomic(target, merged.value);
-      written.push(path);
-    } catch {
-      // Leave the file as it was; the next session or config tries again.
-    }
+    blocks.set(path, {
+      shipped: part.integration.shared === "union"
+        ? unionBlocks(part.contributors)
+        : [...part.contributors].sort((left, right) => left.distribution.localeCompare(right.distribution))[0].text,
+      marker: part.integration.marker || basename(path),
+      legacy: [...part.legacy],
+      configured: part.configured,
+    });
   }
-  for (const [key, part] of entryParts) {
-    if (part.configured) continue;
-    // The team's file (the opencode.jsonc a team keeps, for opencode.json).
-    const path = rootIntegrationTarget(projectDir, key);
-    const target = join(projectDir, path);
-    let current = "";
-    try {
-      assertProjectionPathHasNoSymlinks(projectDir, path);
-      const stat = lstatSync(target, { throwIfNoEntry: false });
-      if (stat && (!stat.isFile() || stat.size > MAX_ENTRY_FILE_BYTES)) continue;
-      if (stat) {
-        const bytes = readFileSync(target);
-        current = bytes.toString("utf-8");
-        if (!Buffer.from(current, "utf-8").equals(bytes)) continue;
-      }
-    } catch {
-      continue;
-    }
-    // With no record, only entries that name AI-DLC's own folders are read
-    // as AI-DLC's; the team's keys and values stay theirs.
-    const merged = mergeJsonEntries(current, part.text, { kind: "none" });
-    if ("conflict" in merged || merged.text === current) continue;
-    try {
-      assertProjectionPathHasNoSymlinks(projectDir, path);
-      writeFileAtomic(target, merged.text);
-      written.push(path);
-    } catch {
-      // Leave the file as it was; the next session or config tries again.
-    }
-  }
-  return written;
+  return { blocks, entries: entryParts };
 }
 
 // A team settings file this large is not one AI-DLC adds its part to at session start.

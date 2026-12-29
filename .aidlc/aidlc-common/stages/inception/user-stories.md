@@ -73,7 +73,7 @@ Create `<record>/inception/user-stories/user-stories-assessment.md` documenting 
 - If skipping: what alternative coverage exists (e.g., requirements alone are sufficient)
 
 If skipping, run
-`bun .aidlc/tools/aidlc.ts engine orchestrate report --stage user-stories --result skipped --reason "<reason>"`.
+`aidlc engine orchestrate report --stage user-stories --result skipped --reason '<reason>'`.
 The engine records the skip and advances to the next in-scope stage.
 
 ### Step 3: Load Prior Context
@@ -96,12 +96,12 @@ Create a story plan in `<record>/inception/user-stories/user-stories-questions.m
 
 ### Step 5: Collect Answers
 
-Collect answers following stage-protocol.md §3 question flow (offer interaction mode choice, collect answers, write back to file).
+Collect answers following stage-protocol.md §3 question flow (collect answers, write back to file).
 
 ### Step 6: Analyze Answers
 
 MANDATORY ambiguity analysis:
-- Scan ALL responses for vague language ("mix of", "not sure", "depends", "probably")
+- Scan ALL responses for vague language ("mix of", "not sure", "depends")
 - Check for contradictions between answers
 - Identify missing details
 - Create follow-up questions if ANY ambiguity found
@@ -163,7 +163,7 @@ directive's effective `support_agents` is missing. A lead working alone has none
 
 **Write element-level traceability.** Create
 `<record>/inception/user-stories/traceability.json` by running
-`bun .aidlc/tools/aidlc.ts engine sensor-traceability --stage user-stories --output-path <that path> --write-upstream`:
+`aidlc engine sensor-traceability --stage user-stories --output-path <that path> --write-upstream`:
 it lists every `FR` and `NFR` ID Requirements Analysis recorded in
 `upstream_ids`, each with a `GAP` row (a requirement with sub-requirements is
 traced through its `FR{n}.{m}` IDs and needs no row of its own). Set each
@@ -189,7 +189,7 @@ After verifying the three lead artifacts and every dispatched collaborator's
 contribution file (none when the lead works alone), run:
 
 ```bash
-bun .aidlc/tools/aidlc.ts engine orchestrate report \
+aidlc engine orchestrate report \
   --stage user-stories --result awaiting-approval
 ```
 

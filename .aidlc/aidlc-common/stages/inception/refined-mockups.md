@@ -2,7 +2,7 @@
 slug: refined-mockups
 phase: inception
 execution: CONDITIONAL
-condition: Execute when user-facing UI exists and rough mockups were produced in Ideation; for APIs, refine interaction diagrams
+condition: Execute when user-facing UI exists; for APIs, refine interaction diagrams
 lead_agent: aidlc-design-agent
 support_agents:
   - aidlc-product-agent
@@ -82,7 +82,7 @@ For non-UI: create API developer experience specification.
 ### Step 5: Completion Handoff
 
 Hand completion to `stage-protocol.md` via
-`bun .aidlc/tools/aidlc.ts engine orchestrate report --stage refined-mockups --result <outcome>`.
+`aidlc engine orchestrate report --stage refined-mockups --result <outcome>`.
 That `report` call owns every lifecycle transition and advancement; never perform one in prose, and never narrate this bookkeeping to the user.
 
 ### Step 6: Present Completion & Request Approval
