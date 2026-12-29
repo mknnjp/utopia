@@ -80,8 +80,8 @@ cargo clippy -- -D warnings
 - `migrations/` — database migrations
 - `docker/` — docker-compose and container helpers
 - `tests/` — Rust tests (`unit/` for logic, `integration/` for API/DB)
-- `compatibility-tests/` — k6 Firefly-III compatibility verification suite
-- `results/compatibility/` — k6 output artifacts (JSON reports, gitignored)
+- `compatibility-tests/` — Python (uv/pytest/Schemathesis) Firefly-III compatibility verification suite
+- `results/compatibility/` — compatibility test artifacts (reports, gitignored)
 - `aidlc/` — AI-DLC workspace (design artifacts, decision records, and method memory)
 
 ## Documentation

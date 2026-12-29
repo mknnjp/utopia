@@ -1,5 +1,5 @@
 // Shared TypeScript interfaces for seed data structures.
-// Used by both the seed generator and k6 test scripts for type consistency.
+// Used by the seed generator and the Python compatibility suite for type consistency.
 
 export interface AccountSeed {
   name: string;
