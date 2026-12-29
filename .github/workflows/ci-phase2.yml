@@ -81,7 +81,7 @@ jobs:
 
       - name: Start application stack
         run: |
-          docker compose -f docker/docker-compose.yml up -d utopia-api postgres caddy
+          docker compose -f docker/docker-compose.yml up -d utopia-api postgres
         env:
           BOOTSTRAP_KEY: ${{ secrets.BOOTSTRAP_KEY || 'ci-test-bootstrap-key-2026' }}
 
