@@ -7,6 +7,7 @@ from schemathesis import Case, HookContext
 
 from utopia_compat.auth import bootstrap_token, get_configured_token
 
+
 @schemathesis.auth().apply_to(path_regex=r"^/api/v1/").skip_for(path="/api/v1/bootstrap/tokens")
 class BearerAuth:
     def get(self, case: Case, ctx: object) -> str | None:
@@ -23,7 +24,7 @@ class BearerAuth:
             case.headers.clear()
             case.headers.update(headers)
         else:
-            case.headers = headers  # type: ignore[assignment]
+            case.headers = headers  # type: ignore[assignment]  # ty: ignore[invalid-assignment]
 
 
 @schemathesis.hook
@@ -44,7 +45,7 @@ def before_call(context: HookContext, case: Case, **kwargs: object) -> None:
             case.headers.clear()
             case.headers.update(headers)
         else:
-            case.headers = headers  # type: ignore[assignment]
+            case.headers = headers  # type: ignore[assignment]  # ty: ignore[invalid-assignment]
 
 
 @schemathesis.hook

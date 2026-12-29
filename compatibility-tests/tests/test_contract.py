@@ -5,10 +5,9 @@ from pathlib import Path
 import pytest
 import schemathesis
 
-from utopia_compat.config import get_settings
-
 # Import hooks so global auth/filter hooks are registered when running under pytest.
 import utopia_compat.hooks as _hooks  # pyright: ignore[reportUnusedImport]
+from utopia_compat.config import get_settings
 
 _ = _hooks
 
