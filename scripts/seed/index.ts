@@ -15,8 +15,11 @@ import { Client } from 'pg';
 import { SEED_ACCOUNTS } from './accounts';
 import { SEED_TRANSACTIONS } from './transactions';
 
+// The compatibility suite authenticates with a bootstrap-issued token, which is
+// bound to BOOTSTRAP_USER_EMAIL. Seeding that same user makes the seeded
+// accounts and transactions visible to the test token.
 const SEED_USER: UserSeed = {
-  email: 'test-compat@utopia.local',
+  email: process.env.BOOTSTRAP_USER_EMAIL || 'bootstrap@utopia.local',
   password: 'CompatTestPassword2026!',
   primary_currency_code: 'JPY',
 };

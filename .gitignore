@@ -50,6 +50,19 @@ Thumbs.db
 .cargo/
 results/compatibility/
 
+# Python (compatibility-tests)
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+.schemathesis/
+coverage.xml
+htmlcov/
+
+
 # AI-DLC — the committed-vs-ignored split (workspace layout, re-rooted under aidlc/).
 # Rule of thumb (vision §5.1): per-user session CURSORS and machine-local
 # runtime/derived state are ignored; everything that is the shared work —
