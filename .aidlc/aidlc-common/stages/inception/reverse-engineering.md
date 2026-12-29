@@ -68,10 +68,10 @@ Read `<record>/aidlc-state.md` to confirm:
 - Project type is brownfield
 
 If the project is not brownfield, run
-`bun .aidlc/tools/aidlc.ts engine orchestrate report --stage reverse-engineering --result skipped --reason "<reason>"`.
+`aidlc engine orchestrate report --stage reverse-engineering --result skipped --reason '<reason>'`.
 The engine records the skip and advances to the next in-scope stage. The
 project type is the person's call, not the scan's: when they have said this is
-existing code, do not skip; run `bun .aidlc/tools/aidlc.ts engine orchestrate next --project-type brownfield`
+existing code, do not skip; run `aidlc engine orchestrate next --project-type brownfield`
 and follow what it returns.
 
 #### Resolve the intent's repo set (multi-repo)
@@ -109,7 +109,7 @@ accumulates across intents. For every repo in the resolved set, run the
 read-only check:
 
 ```
-bun .aidlc/tools/aidlc.ts engine workspace codekb-scope-diff --repo <repo>
+aidlc engine workspace codekb-scope-diff --repo <repo>
 ```
 
 - **NO_STORE** - first scan for this repo. Proceed to Step 2; no question.
@@ -165,7 +165,7 @@ Immediately after each human reuse decision, record that repo's
 current-attempt exemption:
 
 ```
-bun .aidlc/tools/aidlc-state.ts reuse-artifact reverse-engineering --decision keep --artifacts "<codekb-path output>" [--repo <repo>] [--single]
+aidlc engine state reuse-artifact reverse-engineering --decision keep --artifacts "<codekb-path output>" [--repo <repo>] [--single]
 ```
 
 Use one row per reused registered repo. For an unrecorded single-repo workspace,
@@ -179,7 +179,7 @@ Immediately before Step 2, take one compare-and-swap snapshot for every repo
 selected for scanning:
 
 ```
-bun .aidlc/tools/aidlc-utility.ts codekb-snapshot --repo <repo> --paths <source paths> --json
+aidlc engine workspace codekb-snapshot --repo <repo> --paths <source paths> --json
 ```
 
 Choose `<source paths>` as follows:
@@ -203,7 +203,7 @@ Only after every repository decision has been resolved:
 
 - If every repo is reused on an ordinary workflow run, report the stage as
   skipped exactly once:
-  `bun .aidlc/tools/aidlc.ts engine orchestrate report --stage reverse-engineering --result skipped --reason "codekb reuse: all resolved stores CURRENT, human chose reuse"`.
+  `aidlc engine orchestrate report --stage reverse-engineering --result skipped --reason "codekb reuse: all resolved stores CURRENT, human chose reuse"`.
 - If every repo is reused on an isolated run (`directive.single === true`), do
   NOT call the main-workflow skipped report. Return the reused-repositories
   summary to the orchestrator's isolated stage-runner branch; the single-run
@@ -304,14 +304,12 @@ means the developer and the architect run again.
 
 ### Step 3: Architect Synthesis
 
-**Run this step only when `aidlc-architect-agent` is in `directive.pipeline.links`.**
 When the developer works alone (collaborators off, so the links are just the
 developer lead), do NOT dispatch an architect. Instead, the developer lead
 must itself produce the complete 9-artifact
 candidate described in this step: dispatch the developer with a brief that
 covers both the Step 2 scan AND this step's synthesis spec (same write-behavior
-rules, same staging-directory contract below), then mint only the developer
-link and continue to Step 4. The rest of this step is the full-roster path.
+rules, same staging-directory contract below).
 
 Delegate to Task tool with aidlc-architect-agent:
 - subagent_type="aidlc-architect-agent"
@@ -321,6 +319,8 @@ Delegate to Task tool with aidlc-architect-agent:
   the architect writes the nine artifacts and the Scope of Analysis block from it
 - Include workspace state from aidlc-state.md
 - Pass the snapshot's `head_commit` for the Run Record
+- Pass `aidlc engine workspace codekb --repo <repo> --json` for the staging
+  directory (`stage`), what is staged in it (`staged`) and the intent's slug (`intent`)
 - Tell the architect that when it checks the project's source it follows the
   developer's rule: it leaves AI-DLC's own install and every folder the "What
   to Skip" section of
@@ -367,14 +367,17 @@ The architect MUST write the candidate into
 `<record>/.aidlc-engine/codekb-stage-<repo>/`, not into the
 shared CodeKB. The staging directory contains exactly the nine filenames above
 and no other entries. It is temporary transaction input, not a durable stage
-artifact.
+artifact. `aidlc engine workspace codekb --repo <repo> --json` prints that
+directory as `stage`, the files already in it as `staged`, and the active
+record and its intent's slug as `record` and `intent`. Once the candidate is
+written, run it again: `staged` must list exactly the nine names.
 
 For the block's `fingerprint:` line, run the mint command with the final
 `analyzed.paths` from the merged or replaced block (comma-separated) and paste
 its output verbatim:
 
    ```
-   bun .aidlc/tools/aidlc.ts engine workspace codekb-scope-diff --repo <repo> --mint --paths <analyzed paths>
+   aidlc engine workspace codekb-scope-diff --repo <repo> --mint --paths <analyzed paths>
    ```
 
 Then have the architect check the staged timestamp and fix the block until it
@@ -382,7 +385,7 @@ prints `VALID`. If it says the fingerprint does not match the source now, mint
 it again; an unknown fingerprint (outside git) is left for publication to check:
 
    ```
-   bun .aidlc/tools/aidlc.ts engine workspace codekb-scope-diff --repo <repo> --check <record>/.aidlc-engine/codekb-stage-<repo>/reverse-engineering-timestamp.md
+   aidlc engine workspace codekb-scope-diff --repo <repo> --check <record>/.aidlc-engine/codekb-stage-<repo>/reverse-engineering-timestamp.md
    ```
 
 At Minimal depth, all nine artifacts and every required section above still
@@ -395,14 +398,16 @@ is the methodology's existing depth contract, not an output-length cap.
 yourself.** Run the read-only tool
 
 ```
-bun .aidlc/tools/aidlc.ts engine workspace codekb --repo <repo>
+aidlc engine workspace codekb --repo <repo>
 ```
 
 (omit `--repo` only for an unrecorded project-root repo; pass it for every
 registered repo identity, including an exactly-one repo set).
 It prints ONE line: the exact final directory, e.g.
-`aidlc/spaces/<active-space>/codekb/<repo>/`. Read an existing store from this
-directory for a merge, but do not write the candidate there directly.
+`aidlc/spaces/<active-space>/codekb/<repo>/`; with `--json` it prints
+`{space, repo, dir, record, intent, stage, staged}`, every path relative to the
+project. Read an existing store from this directory for a merge, but do not
+write the candidate there directly.
 
 **Coverage backstop - run BEFORE writing (the compare needs the prior store
 unchanged).** When the Step 1 guard found an existing store (any verdict but
@@ -412,7 +417,7 @@ draft per repo; NOT the timestamp filename - record-dir placement checks key on
 the artifact stems) and run, as a command of its own,
 
 ```
-bun .aidlc/tools/aidlc.ts engine workspace codekb-scope-diff --repo <repo> --compare <record>/inception/reverse-engineering/scope-draft-<repo>.md
+aidlc engine workspace codekb-scope-diff --repo <repo> --compare <record>/inception/reverse-engineering/scope-draft-<repo>.md
 ```
 
 Keep the output keyed by `<repo>` for Step 5's completion summary. This is the
@@ -428,7 +433,7 @@ Publish the complete candidate through the compare-and-swap utility, using the
 exact snapshot values captured immediately before Step 2:
 
 ```
-bun .aidlc/tools/aidlc-utility.ts codekb-publish \
+aidlc engine workspace codekb-publish \
   --repo <repo> \
   --staged <record>/.aidlc-engine/codekb-stage-<repo>/ \
   --paths <snapshot paths> \
@@ -482,7 +487,7 @@ completion sequence in this order:
    step: when it has a question for the person, ask it and end the turn;
    continue once the answer is logged.
 3. Open the approval gate exactly once with
-   `bun .aidlc/tools/aidlc.ts engine orchestrate report --stage reverse-engineering --result awaiting-approval`.
+   `aidlc engine orchestrate report --stage reverse-engineering --result awaiting-approval`.
 4. Ask Step 5's approval question.
 
 The person's answer is reported afterwards as `approved` or `rejected`; an
@@ -517,7 +522,7 @@ Use stage-protocol.md completion template:
   fingerprint covers, what would make it out of date): the person has nothing
   to do about it.
 - Review path: `aidlc/spaces/<active-space>/codekb/<repo>/` for each repo in the set
-- Structured approval question with options: Approve (continue to Requirements Analysis) / Request Changes. If any repo returned NARROWER, the Approve option's description must say which stores now have narrower verified coverage (e.g. "Accept the narrower verified coverage for <repos>; continue to Requirements Analysis").
+- Structured approval question with options: Approve / Request Changes. If any repo returned NARROWER, the Approve option's description must say which stores now have narrower verified coverage (e.g. "Accept the narrower verified coverage for <repos>").
 
 ## Sensors
 

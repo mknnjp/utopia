@@ -3,17 +3,26 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import {
   asksForHelp,
   errorMessage,
+  filterProducesByKind,
   getField,
+  loadStageGraph,
   parseCheckboxes,
   parseStateStageSuffixes,
+  pathContainedBy,
   printUsageAndExit,
+  readRecordedSourceCheckouts,
   readStateFile,
+  type RecordedSourceCheckout,
   recordDir,
+  recordedCheckoutAt,
+  recordedCheckoutOfListingPath,
   resolveBoltDag,
   resolveProjectDir,
   usesStageLevelPerUnitArtifacts,
 } from "./aidlc-lib.ts";
 import { aidlcDispatcherInvocation, sensorFireUsage } from "./aidlc-runtime-paths.ts";
+import { completedUnits } from "./aidlc-unit-landing.ts";
+import { insideProject, workspaceTargetPath } from "./aidlc-workspace-repos.ts";
 
 const VALID_STATUSES = new Set(["OK", "GAP", "ORPHAN", "Deferred", "N/A"]);
 
@@ -53,6 +62,8 @@ interface UnitContext {
   unitName: string;
   units: string[];
   unitIds: Map<string, string>;
+  // The kind unit-of-work-dependency.md gives this Unit; absent when untagged.
+  kind?: string;
 }
 
 type RequirementKind = "functional" | "non-functional";
@@ -67,6 +78,9 @@ interface UpstreamResolution {
   ids: Set<string>;
   reasons: string[];
   extraGaps: string[];
+  // Units Generation: the stories no Unit on their row exposes and that do not
+  // say how they are reached, each with what to write.
+  unreached: string[];
   unitContext?: UnitContext;
   storyAssignments?: Map<string, Set<string>>;
   recorded: Map<string, RecordedRequirement> | null;
@@ -342,6 +356,15 @@ function stageDidNotRun(stateContent: string | null, slug: string): boolean {
 }
 
 const NFR_REQUIREMENT_FILES = ["performance-requirements.md", "security-requirements.md", "scalability-requirements.md", "reliability-requirements.md"];
+
+// The cross-Unit coverage check runs at this stage and reads these files of
+// each Unit's folder; a team's result brings them home (unitOutputsHomeReads).
+export const CROSS_UNIT_COVERAGE_STAGE = "build-and-test";
+const UNIT_CODE_TABLE = "code-generation/traceability.json";
+const UNIT_NFR_TABLE = "nfr-requirements/traceability.json";
+export function crossUnitCoverageReads(): string[] {
+  return [UNIT_CODE_TABLE, UNIT_NFR_TABLE, ...NFR_REQUIREMENT_FILES.map((name) => `nfr-requirements/${name}`)];
+}
 const NFR_DESIGN_FILES = ["performance-design.md", "security-design.md", "scalability-design.md", "reliability-design.md", "logical-components.md"];
 
 // NFRx.y IDs from one NFR stage's artifacts, or null when none of them exists.
@@ -376,6 +399,13 @@ function namesUnit(cell: string, unit: string): boolean {
   return bare === unit || bare.replace(/^u\d+-/i, "") === unit;
 }
 
+// The Unit a target names on its own: its directory as `namesUnit` reads one, or its `U{n}` ID.
+function unitNamedBy(target: string, units: string[], unitIds: Map<string, string>): string | undefined {
+  const raw = target.trim();
+  return units.find((unit) => namesUnit(raw, unit))
+    ?? new Map([...unitIds.entries()].map(([unit, id]) => [id, unit])).get(raw.toUpperCase());
+}
+
 function unitIdMap(unitFile: string, units: string[]): Map<string, string> {
   const map = new Map<string, string>();
   const read = readText(unitFile);
@@ -396,16 +426,43 @@ function tokenPresent(cell: string, token: string): boolean {
   return new RegExp(`(?:^|[\\s,;/])${escaped}(?:$|[\\s,;/])`, "i").test(cell);
 }
 
+interface StoryMapLine {
+  line: string;
+  cells: string[];
+  // The text read for story and requirement IDs: the whole line, so a row
+  // with no closing `|` still gives its IDs, or the row's other cells when its
+  // table has a `Reached through` column.
+  idText: string;
+  reach?: string;
+}
+
+// The story map line by line, for both of its readers. A row with a cell
+// reading `Reached through` names that column for the rows below it, until a
+// line that does not start with `|`. A row's cell in that column is split off
+// as `reach`, a story's answer, so its words are never read for a story or a
+// Unit name.
+function storyMapLines(content: string): StoryMapLine[] {
+  let column = -1;
+  return content.split(/\r?\n/).map((line) => {
+    const all = markdownCells(line);
+    if (!line.trimStart().startsWith("|")) column = -1;
+    const heading = all.findIndex((cell) => cell.replace(/[*_]/g, "").replace(/\s*:$/, "").toLowerCase() === "reached through");
+    if (heading >= 0) column = heading;
+    if (column < 0) return { line, cells: all, idText: line };
+    const cells = all.filter((_, index) => index !== column);
+    return { line, cells, idText: cells.join(" | "), reach: all[column] };
+  });
+}
+
 // `idPatterns` follow the stage's source fallback: US rows when stories.md
 // exists; otherwise FR rows plus any NFR rows the map also carries.
 function storyAssignments(storyMapPath: string, units: string[], ids: Map<string, string>, idPatterns: RegExp[]): { assignments: Map<string, Set<string>>; reason?: string } {
   const read = readText(storyMapPath);
   if (read.content === null) return { assignments: new Map(), reason: read.reason };
   const assignments = new Map<string, Set<string>>();
-  for (const line of read.content.split(/\r?\n/)) {
-    const cells = markdownCells(line);
+  for (const { cells, idText } of storyMapLines(read.content)) {
     if (cells.length === 0) continue;
-    const stories = extractIds(line, idPatterns);
+    const stories = extractIds(idText, idPatterns);
     if (stories.size === 0) continue;
     for (const unit of units) {
       const aliases = [unit, ids.get(unit)].filter((value): value is string => value !== undefined);
@@ -420,6 +477,127 @@ function storyAssignments(storyMapPath: string, units: string[], ids: Map<string
   return assignments.size === 0
     ? { assignments, reason: `unit-of-work-story-map.md contains no story-to-unit mappings: ${storyMapPath}` }
     : { assignments };
+}
+
+// A Unit of one of these kinds has no surface of its own: Functional Design asks
+// it for no screen (`frontend-components` is a `ui` Unit's), and nothing runs it
+// on its own. A `ui` or `service` Unit, or an untagged one (it owes every design
+// document), is where a person or a caller reaches a story.
+const KINDS_WITHOUT_SURFACE = new Set(["library", "spec", "packaging"]);
+
+interface StoryReach {
+  // A story's own answer, from its row's cell in the `Reached through` column:
+  // `interface`, `existing: <where>`, or a bare `existing` (no place, refused).
+  rows: Map<string, string>;
+  // One answer for every story that has none of its own.
+  everyStory?: string;
+}
+
+function reachAnswer(text: string): string | undefined {
+  const value = text.trim();
+  if (/^interface$/i.test(value)) return "interface";
+  // `existing` alone or `existing: <where>`; a cell that only starts with the
+  // word is not an answer.
+  const existing = /^existing(?:\s*:\s*(.*))?$/i.exec(value);
+  return existing ? `existing: ${(existing[1] ?? "").trim()}`.trim() : undefined;
+}
+
+// How the story map says a story is reached when no Unit on its row exposes
+// it: its row's cell in the `Reached through` column, or a
+// `Reached through: <answer>` line outside the tables that answers for every
+// story.
+function storyReach(storyMapPath: string): StoryReach {
+  const reach: StoryReach = { rows: new Map() };
+  const read = readText(storyMapPath);
+  if (read.content === null) return reach;
+  for (const { line, cells, idText, reach: cell } of storyMapLines(read.content)) {
+    if (cells.length === 0) {
+      const everyStory = /^\s*(?:[-*]\s+)?\*{0,2}Reached through\*{0,2}\s*:\s*\*{0,2}\s*(.+?)\s*$/i.exec(line.replaceAll("`", ""));
+      const answer = everyStory ? reachAnswer(everyStory[1]) : undefined;
+      if (answer !== undefined) reach.everyStory = answer;
+      continue;
+    }
+    const answer = cell === undefined ? undefined : reachAnswer(cell);
+    if (answer === undefined) continue;
+    for (const story of extractIds(idText, [ID_PATTERNS.US])) reach.rows.set(story, answer);
+  }
+  return reach;
+}
+
+// With stories, a story is planned only when someone can reach it: a Unit on
+// its row exposes it, or the map says it is reached through what the product
+// already has (`existing: <where>`) or through an interface another program
+// calls (`interface`). A story left on rows of `library`, `spec` or `packaging`
+// Units with no such answer has no one asked for its screen or entry point.
+function unreachedStories(assignments: Map<string, Set<string>>, unitKinds: Map<string, string> | null, reach: StoryReach): string[] {
+  const findings: string[] = [];
+  for (const [story, units] of assignments) {
+    const kinds = [...units].map((unit) => ({ unit, kind: unitKinds?.get(unit) }));
+    if (kinds.some(({ kind }) => kind === undefined || !KINDS_WITHOUT_SURFACE.has(kind))) continue;
+    const answer = reach.rows.get(story) ?? reach.everyStory;
+    if (answer === "interface" || (answer !== undefined && answer !== "existing:")) continue;
+    const owners = kinds.map(({ unit, kind }) => `${unit} (${kind})`).join(", ");
+    findings.push(
+      answer === undefined
+        ? `${story}: no Unit on its row exposes it: ${owners}. Add the ui or service Unit that does, or write how it is reached on its row, in a column headed Reached through: "existing: <where>" when the product already has the place, "interface" when its caller is a developer or another system`
+        : `${story}: "existing" needs the place the product already has, as "existing: <where>"`,
+    );
+  }
+  return findings;
+}
+
+// With stories, a story whose row names only finished Units (the engine's own
+// reading of the Unit Progress table, `completedUnits`) is not worked on again,
+// so each of its criteria must already be built or settled as Build and Test's
+// coverage reads it (`finalCoverage`): a criterion nobody built and nobody
+// settled would never be built. A story with a Unit that is not finished on its
+// row is asked of that Unit. `finalCoverage` calls `resolveUpstream` itself, so
+// this runs from `verifyTargets` only.
+function unbuiltStories(projectDir: string, docsDir: string, assignments: Map<string, Set<string>>): string[] {
+  const state = readPlanState(projectDir);
+  const finished = state === null ? new Set<string>() : completedUnits(state);
+  const rows = [...assignments].filter(([, units]) => units.size > 0 && [...units].every((unit) => finished.has(unit)));
+  const stories = rows.length === 0 ? null : readText(join(docsDir, "inception", "user-stories", "stories.md")).content;
+  if (stories === null) return [];
+  const settled = new Set(finalCoverage(projectDir).coverage.filter((row) => row.covered).map((row) => row.id));
+  const byId = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true });
+  return rows.flatMap(([story, units]) => {
+    const unbuilt = [...criteriaOfStories(stories, new Set([story]))].filter((id) => !settled.has(id)).sort(byId);
+    return unbuilt.length === 0 ? [] : [
+      `${story}: every Unit on its row is finished (${[...units].sort().join(", ")}), and none of them built ${unbuilt.join(", ")}; ` +
+      "add a Unit that is not finished to the row",
+    ];
+  });
+}
+
+// The Units of the plan, with what the story map says of each item: a row of it
+// per story (`USg.s`), or per requirement when there are no stories.
+interface HandoffPlan {
+  units: string[];
+  unitIds: Map<string, string>;
+  assignments: Map<string, Set<string>>;
+  hasStories: boolean;
+}
+
+// The story-map row an `N/A` ID is carried on, with the key the row is under:
+// the story `USg.s` of an `ACg.s.c` when stories.md exists, the `FR` itself when
+// it does not. BR and NFR IDs are on no such row.
+function handoffRow(id: string, plan: Pick<HandoffPlan, "assignments" | "hasStories">): { key: string; units: Set<string> } | undefined {
+  const key = plan.hasStories
+    ? (/^AC(\d+)\.(\d+)\.\d+$/.exec(id) ? id.replace(/^AC(\d+)\.(\d+)\.\d+$/, "US$1.$2") : undefined)
+    : (/^FR\d+(?:\.\d+)?$/.test(id) ? id : undefined);
+  const units = key === undefined ? undefined : plan.assignments.get(key);
+  return key !== undefined && units !== undefined ? { key, units } : undefined;
+}
+
+// The Unit an `N/A` row hands its ID to, for an ID the story map carries: the
+// other Unit its target names on its own, as a Units Generation row names one.
+// A reason's words are never read, since Unit names are often ordinary words.
+// Empty when the row is not a hand-off.
+function handedTo(entry: CoverageEntry, self: string, plan: HandoffPlan): string[] {
+  if (entry.status !== "N/A" || !handoffRow(entry.id, plan)) return [];
+  const unit = unitNamedBy(entry.target ?? "", plan.units, plan.unitIds);
+  return unit !== undefined && unit !== self ? [unit] : [];
 }
 
 function resolveUnitContext(
@@ -450,13 +628,26 @@ function resolveUnitContext(
   if (dag.state === "ok" && !units.includes(unitName)) {
     return { reason: `unit "${unitName}" is not declared in unit-of-work-dependency.md` };
   }
+  const kind = dag.state === "ok" ? dag.unitKinds?.get(unitName) : undefined;
   return {
     context: {
       unitName,
       units,
       unitIds: unitIdMap(join(docsDir, "inception", "units-generation", "unit-of-work.md"), units),
+      ...(kind ? { kind } : {}),
     },
   };
+}
+
+// Whether Functional Design's produces_kinds gives a Unit of this kind the
+// artifact; without a readable stage graph, it does.
+function designWrites(kind: string | undefined, artifact: string): boolean {
+  try {
+    const stage = loadStageGraph().find((candidate) => candidate.slug === "functional-design");
+    return filterProducesByKind(stage?.produces_kinds, [artifact], kind ?? null).length > 0;
+  } catch {
+    return true;
+  }
 }
 
 function addSource(result: UpstreamResolution, source: { ids: Set<string>; reason?: string }): Set<string> {
@@ -472,6 +663,7 @@ function addSource(result: UpstreamResolution, source: { ids: Set<string>; reaso
 function addUnitRows(result: UpstreamResolution, storyMap: string, context: UnitContext, patterns: RegExp[]): void {
   const mapped = storyAssignments(storyMap, context.units, context.unitIds, patterns);
   if (mapped.reason) result.reasons.push(mapped.reason);
+  result.storyAssignments = mapped.assignments;
   for (const [id, units] of mapped.assignments) {
     if (units.has(context.unitName)) result.ids.add(id);
   }
@@ -522,7 +714,7 @@ function resolveNfrUpstream(
 // `declared` is the table's own upstream_ids: with requirements.md's own, the
 // requirements it traces when Requirements Analysis recorded none.
 function resolveUpstream(stage: string, projectDir: string, outputPath: string, declared: readonly string[]): UpstreamResolution {
-  const result: UpstreamResolution = { ids: new Set(), reasons: [], extraGaps: [], recorded: null, unrecorded: [], requirementsFile: "" };
+  const result: UpstreamResolution = { ids: new Set(), reasons: [], extraGaps: [], unreached: [], recorded: null, unrecorded: [], requirementsFile: "" };
   const docsDir = recordDir(projectDir);
   if (!docsDir) {
     result.reasons.push("cannot resolve the active intent record directory");
@@ -575,6 +767,7 @@ function resolveUpstream(stage: string, projectDir: string, outputPath: string, 
         if (!mapped.assignments.has(id)) result.extraGaps.push(id);
       }
     }
+    if (hasStories) result.unreached = unreachedStories(mapped.assignments, dag.unitKinds, storyReach(storyMap));
     return result;
   }
 
@@ -703,27 +896,47 @@ function verifyTargets(
   }
 
   if (stage === "units-generation" && upstream.unitContext && upstream.storyAssignments) {
-    const reverseUnitIds = new Map([...upstream.unitContext.unitIds.entries()].map(([unit, id]) => [id, unit]));
     for (const entry of okEntries) {
       const rawTarget = entry.target?.trim() ?? "";
-      const unit = upstream.unitContext.units.find((candidate) => namesUnit(rawTarget, candidate))
-        ?? reverseUnitIds.get(rawTarget.toUpperCase());
+      const unit = unitNamedBy(rawTarget, upstream.unitContext.units, upstream.unitContext.unitIds);
       if (!unit) {
         invalidTargets.push(`${entry.id}: target "${rawTarget}" is not a declared unit`);
       } else if (!upstream.storyAssignments.get(entry.id)?.has(unit)) {
         invalidTargets.push(`${entry.id}: target "${rawTarget}" is not mapped in unit-of-work-story-map.md`);
       }
     }
+    if (docsDir) invalidTargets.push(...unbuiltStories(projectDir, docsDir, upstream.storyAssignments));
   }
 
   if (stage === "functional-design" && docsDir) {
     const unit = upstream.unitContext?.unitName ?? extractUnitName(outputPath);
     if (unit !== null) {
-      const brPath = join(constructionDir(docsDir, unit, "functional-design"), "rules.md");
-      const rules = idsFromFile(brPath, [ID_PATTERNS.BR], "rules.md");
+      const designDir = constructionDir(docsDir, unit, "functional-design");
+      const brPath = join(designDir, "rules.md");
+      const writesRules = designWrites(upstream.unitContext?.kind, "rules");
+      // A ui Unit writes no rules.md; one it has anyway is still checked.
+      const rules = writesRules || existsSync(brPath)
+        ? idsFromFile(brPath, [ID_PATTERNS.BR], "rules.md")
+        : { ids: new Set<string>() };
       if (rules.reason) reasons.push(rules.reason);
+      // Such a Unit has no BRx.y to name, so each row names the design file that covers it.
+      const designFiles = writesRules
+        ? []
+        : ["functional-spec", "frontend-components"]
+          .filter((artifact) => designWrites(upstream.unitContext?.kind, artifact))
+          .map((artifact) => `${artifact}.md`);
       const targeted = new Set<string>();
       for (const entry of okEntries) {
+        // A rules.md kept from earlier work still takes rows that name its rules.
+        if (!writesRules && (rules.ids.size === 0 || extractIds(entry.target ?? "", [ID_PATTERNS.BR]).size === 0)) {
+          const file = designFiles.find((name) => name === normalizePath(entry.target?.trim() ?? ""));
+          if (!file) {
+            invalidTargets.push(`${entry.id}: target must be one of this Unit's Functional Design files, named on its own: ${designFiles.join(", ")}`);
+          } else if (!existsSync(join(designDir, file))) {
+            invalidTargets.push(`${entry.id}: target ${file} does not exist in this Unit's functional-design`);
+          }
+          continue;
+        }
         const targets = extractIds(entry.target ?? "", [ID_PATTERNS.BR]);
         if (targets.size === 0) invalidTargets.push(`${entry.id}: target must name at least one BRx.y ID`);
         for (const target of targets) {
@@ -739,29 +952,80 @@ function verifyTargets(
   }
 
   if (stage === "code-generation") {
-    const projectRoot = resolve(projectDir);
+    const checkouts = readRecordedSourceCheckouts(projectDir);
     for (const entry of okEntries) {
-      const problem = codeTargetProblem(projectRoot, entry.target);
+      const problem = codeTargetProblem(projectDir, entry.target, checkouts);
       if (problem) invalidTargets.push(`${entry.id}: ${problem}`);
+    }
+  }
+
+  // A Unit's `N/A` that hands an ID to another Unit only works when that Unit is
+  // on the ID's row: otherwise nobody is asked for it.
+  if ((stage === "functional-design" || stage === "code-generation") && docsDir && upstream.unitContext && upstream.storyAssignments) {
+    const { units, unitIds, unitName } = upstream.unitContext;
+    const plan: HandoffPlan = {
+      units,
+      unitIds,
+      assignments: upstream.storyAssignments,
+      hasStories: existsSync(join(docsDir, "inception", "user-stories", "stories.md")),
+    };
+    for (const entry of data.coverage) {
+      const named = handedTo(entry, unitName, plan);
+      const row = handoffRow(entry.id, plan);
+      if (named.length === 0 || !row || named.some((unit) => row.units.has(unit))) continue;
+      const item = plan.hasStories ? `${row.key}'s row` : `${entry.id}'s row`;
+      invalidTargets.push(
+        `${entry.id}: handed to ${named.join(", ")}, none of which is on ${item} in unit-of-work-story-map.md, so no Unit is asked for ${entry.id}. ` +
+          `Add ${named.length === 1 ? "that Unit" : "one of those Units"} to the row at Units Generation, or cover ${entry.id} in this Unit`,
+      );
     }
   }
 
   return { invalidTargets, derivedOrphans, reasons };
 }
 
-// Why a Code Generation `OK` target is not one existing workspace-relative file.
-function codeTargetProblem(projectRoot: string, rawTarget: string | undefined): string | null {
+// Why a Code Generation `OK` target is not one existing workspace-relative file
+// (in a repo repos.json maps elsewhere, `<repo>/<path>` or its path from the workspace).
+// A file in a checkout the work records counts too (recordedCheckoutFile).
+function codeTargetProblem(
+  projectDir: string,
+  rawTarget: string | undefined,
+  checkouts: readonly RecordedSourceCheckout[],
+): string | null {
   const target = normalizePath(rawTarget?.trim() ?? "");
   if (target === "" || isAbsolute(target) || /^[A-Za-z]:\//.test(target)) {
     return "target must be a workspace-relative file path";
   }
-  const absolute = resolve(projectRoot, target);
-  const rel = relative(projectRoot, absolute);
-  if (rel.startsWith("..") || isAbsolute(rel)) return "target escapes the project directory";
+  const recorded = recordedCheckoutFile(resolve(projectDir), target, checkouts);
+  const absolute = recorded ?? workspaceTargetPath(projectDir, target);
+  if (recorded === null && !insideProject(projectDir, absolute)) return "target escapes the project directory";
   try {
     if (!existsSync(absolute) || !statSync(absolute).isFile()) return `target file does not exist: ${target}`;
   } catch {
     return `target file is unreadable: ${target}`;
+  }
+  return null;
+}
+
+// The file a Code Generation target names in a checkout the work records for
+// its review (`intent add-checkout`), or null. In the order a Unit's claims read
+// it (sourceClaimCheckout): the listing name `<label>@checkout/<path>` while the
+// file stays in that checkout, else the path from the project when it leaves the
+// project into one. A clone with no such record reads every target from the project.
+function recordedCheckoutFile(
+  projectRoot: string,
+  target: string,
+  checkouts: readonly RecordedSourceCheckout[],
+): string | null {
+  const named = recordedCheckoutOfListingPath(target, checkouts);
+  if (named !== null) {
+    const file = resolve(named.checkout.real, named.rest);
+    if (pathContainedBy(named.checkout.real, file)) return file;
+  }
+  const file = resolve(projectRoot, target);
+  if (checkouts.length === 0 || pathContainedBy(projectRoot, file)) return null;
+  for (let dir = dirname(file); dir !== dirname(dir); dir = dirname(dir)) {
+    if (recordedCheckoutAt(dir, checkouts) !== null) return file;
   }
   return null;
 }
@@ -773,6 +1037,8 @@ interface FinalRow {
   through?: string[];
   not_built?: string[];
   not_applicable?: string[];
+  // `N/A` rows that hand the ID to another Unit nothing built it in.
+  handed_off?: string[];
 }
 
 interface FinalCoverage {
@@ -789,6 +1055,20 @@ function readTable(path: string, label: string): { data?: TraceabilityData; reas
   return validated.ok ? { data: validated.data } : { reason: `${label}: ${validated.reason}` };
 }
 
+// The IDs Units Generation keeps out of every Unit on purpose, each with its
+// reason: no Unit's story-map row names it (`unassigned`, the stage's
+// `extraGaps`) and its own row is `Deferred` with the reason as its target.
+// Units Generation's check and Build and Test's coverage both read it here.
+function keptOutOfEveryUnit(unassigned: readonly string[], coverage: readonly CoverageEntry[]): Map<string, string> {
+  const ids = new Set(unassigned);
+  const kept = new Map<string, string>();
+  for (const entry of coverage) {
+    const reason = entry.status === "Deferred" ? entry.target?.trim() : "";
+    if (reason && ids.has(entry.id)) kept.set(entry.id, reason);
+  }
+  return kept;
+}
+
 // Build and Test's cross-Unit coverage: every requirement Requirements Analysis
 // recorded (without a record, every one the FR and NFR patterns find in
 // requirements.md and every one User Stories traced, or when it did not run
@@ -800,10 +1080,11 @@ function readTable(path: string, label: string): { data?: TraceabilityData; reas
 // by its own row; else, with stories, through every criterion of the stories
 // User Stories traced it to, because Code Generation then traces criteria.
 // One nothing builds is settled when the latest stage that traced it (User
-// Stories, then NFR Requirements, then Code Generation) marked it `N/A` with its
-// reason in every table there that lists it; any other row there, or an `N/A`
-// with no reason, leaves it unbuilt. A Unit's own Code Generation `N/A` settles
-// a sub-requirement it owes.
+// Stories, then Units Generation's `Deferred` row for a story it kept out of
+// every Unit, then NFR Requirements, then Code Generation) marked it `N/A` with
+// its reason in every table there that lists it; any other row there, or an
+// `N/A` with no reason, leaves it unbuilt. A Unit's own Code Generation `N/A`
+// settles a sub-requirement it owes.
 // `uncovered` comes before the per-ID rows so a host that cuts long output keeps it.
 function finalCoverage(projectDir: string): FinalCoverage {
   const docsDir = recordDir(projectDir);
@@ -848,6 +1129,25 @@ function finalCoverage(projectDir: string): FinalCoverage {
     }
   }
 
+  // A story with no criteria cannot show it is built, so it stands for itself.
+  const criteriaOrStory = (story: string): string[] => {
+    const criteria = storyContent === null ? [] : [...criteriaOfStories(storyContent, new Set([story]))];
+    return criteria.length > 0 ? criteria : [story];
+  };
+
+  // A story Units Generation kept out of every Unit settles its criteria (the
+  // requirement itself in work without stories) ahead of NFR Requirements and
+  // Code Generation, so a Unit whose table lists one still decides it. A table
+  // that cannot be read settles nothing.
+  const unitsTable = join(docsDir, "inception", "units-generation", "traceability.json");
+  const planned = existsSync(unitsTable) ? readTable(unitsTable, "Units Generation traceability.json").data : undefined;
+  if (planned) {
+    const unassigned = resolveUpstream("units-generation", projectDir, unitsTable, planned.upstream_ids).extraGaps;
+    for (const [id, reason] of keptOutOfEveryUnit(unassigned, planned.coverage)) {
+      for (const part of criteriaOrStory(id)) traced(0.5, "units-generation", { id: part, status: "N/A", target: reason });
+    }
+  }
+
   // The stage-level table (no Units) and every Unit's, named by their folder.
   const construction = join(docsDir, "construction");
   const folders = existsSync(construction)
@@ -859,7 +1159,25 @@ function finalCoverage(projectDir: string): FinalCoverage {
   ];
 
   const projectRoot = resolve(projectDir);
+  const checkouts = readRecordedSourceCheckouts(projectDir);
   const add = (map: Map<string, string[]>, key: string, value: string) => map.set(key, [...(map.get(key) ?? []), value]);
+  // The plan's Units and the story map's rows, for the `N/A` rows that hand an
+  // ID to another Unit; with no Unit DAG there are none.
+  let plan: HandoffPlan | null = null;
+  const dag = resolveBoltDag(projectDir);
+  if (dag.state === "ok") {
+    const unitIds = unitIdMap(join(docsDir, "inception", "units-generation", "unit-of-work.md"), dag.units);
+    const hasStories = existsSync(storiesPath);
+    const assignments = storyAssignments(
+      join(docsDir, "inception", "units-generation", "unit-of-work-story-map.md"),
+      dag.units,
+      unitIds,
+      hasStories ? [ID_PATTERNS.US] : [ID_PATTERNS.FR],
+    ).assignments;
+    plan = { units: dag.units, unitIds, assignments, hasStories };
+  }
+  // Per ID, the `N/A` rows that hand it to another Unit.
+  const handedOff = new Map<string, string[]>();
   const builtIn = new Map<string, string[]>();
   const badTargets = new Map<string, string[]>();
   // Each owner's own built IDs and the sub-requirements it owes: the NFRx.y its
@@ -875,13 +1193,13 @@ function finalCoverage(projectDir: string): FinalCoverage {
     builtBy.set(owner, built);
     const where = (stage: string) => (owner === "code-generation" ? stage : `${owner}/${stage}`);
     // Read only for its `N/A` rows: an unreadable one settles nothing.
-    const nfrTable = join(dir, "nfr-requirements", "traceability.json");
+    const nfrTable = join(dir, ...UNIT_NFR_TABLE.split("/"));
     if (existsSync(nfrTable)) {
       for (const entry of readTable(nfrTable, `${owner} NFR Requirements traceability.json`).data?.coverage ?? []) {
         traced(1, where("nfr-requirements"), entry);
       }
     }
-    const path = join(dir, "code-generation", "traceability.json");
+    const path = join(dir, ...UNIT_CODE_TABLE.split("/"));
     if (!existsSync(path)) continue;
     tables++;
     const read = readTable(path, `${owner} Code Generation traceability.json`);
@@ -896,8 +1214,11 @@ function finalCoverage(projectDir: string): FinalCoverage {
     for (const entry of read.data.coverage) {
       traced(2, where("code-generation"), entry);
       if (entry.status === "N/A" && entry.target?.trim()) ownNotApplicable.set(`${owner}: ${entry.id}`, entry.target.trim());
+      if (plan && owner !== "code-generation" && entry.target?.trim() && handedTo(entry, owner, plan).length > 0) {
+        add(handedOff, entry.id, `${where("code-generation")}: ${entry.target.trim()}`);
+      }
       if (entry.status !== "OK") continue;
-      const problem = codeTargetProblem(projectRoot, entry.target);
+      const problem = codeTargetProblem(projectRoot, entry.target, checkouts);
       if (problem) {
         add(badTargets, entry.id, `${owner}: ${entry.id}: ${problem}`);
         add(badTargets, `${owner}: ${entry.id}`, `${owner}: ${entry.id}: ${problem}`);
@@ -915,11 +1236,6 @@ function finalCoverage(projectDir: string): FinalCoverage {
   ];
   const reported = [...new Set([...withoutTracedParents(new Set(requirementIds), recorded), ...criteria])];
 
-  // A story with no criteria cannot show it is built, so it stands for itself.
-  const criteriaOrStory = (story: string): string[] => {
-    const criteria = storyContent === null ? [] : [...criteriaOfStories(storyContent, new Set([story]))];
-    return criteria.length > 0 ? criteria : [story];
-  };
   const coverage: FinalRow[] = [];
   for (const id of reported) {
     const parts: string[] = [];
@@ -950,12 +1266,17 @@ function finalCoverage(projectDir: string): FinalCoverage {
     }
     const through = [...(storyTargets.get(id) ?? [])].flatMap(criteriaOrStory);
     if (through.length > 0) {
-      const notBuilt = through.filter((part) => !builtIn.has(part) && !whyNotApplicable(part));
-      coverage.push(notBuilt.length === 0 ? { id, covered: true, through } : { id, covered: false, through, not_built: notBuilt });
+      // An `N/A` that hands a criterion to another Unit settles it only if some Unit built it.
+      const notBuilt = through.filter((part) => !builtIn.has(part) && (!whyNotApplicable(part) || handedOff.has(part)));
+      const handed = notBuilt.flatMap((part) => handedOff.get(part) ?? []);
+      coverage.push(notBuilt.length === 0
+        ? { id, covered: true, through }
+        : { id, covered: false, through, not_built: notBuilt, ...(handed.length > 0 ? { handed_off: handed } : {}) });
       continue;
     }
     const why = whyNotApplicable(id);
-    coverage.push(why ? { id, covered: true, not_applicable: why } : { id, covered: false });
+    const handed = handedOff.get(id);
+    coverage.push(why && !handed ? { id, covered: true, not_applicable: why } : { id, covered: false, ...(why && handed ? { not_applicable: why, handed_off: handed } : {}) });
   }
 
   const uncovered = coverage.filter((row) => !row.covered);
@@ -1081,7 +1402,7 @@ export function main(argv: string[]): void {
     writeUpstream(flags.stage, flags.outputPath);
     return;
   }
-  if (flags.stage === "build-and-test" && !flags.outputPath) {
+  if (flags.stage === CROSS_UNIT_COVERAGE_STAGE && !flags.outputPath) {
     process.stdout.write(`${JSON.stringify(finalCoverage(resolveProjectDir()))}\n`);
     return;
   }
@@ -1143,7 +1464,11 @@ export function main(argv: string[]): void {
   }
 
   reasons.push(...upstream.reasons);
-  gaps.push(...upstream.extraGaps);
+  // Units Generation: a story the team keeps out of every Unit is settled by its own
+  // `Deferred` row, whose target says where it is handled. `N/A` is not enough: it is
+  // also how a story is handed to another Unit, and that Unit must then be on the row.
+  const keptOut = stage === "units-generation" ? keptOutOfEveryUnit(upstream.extraGaps, data.coverage) : new Map<string, string>();
+  gaps.push(...upstream.extraGaps.filter((id) => !keptOut.has(id)));
   const missingFromUpstreamIds = [...required].filter((id) => !declared.has(id));
   if (upstream.ids.size === 0 && upstream.reasons.length === 0) {
     reasons.push(`upstream ID set is empty for stage "${stage}"`);
@@ -1160,7 +1485,7 @@ export function main(argv: string[]): void {
     missing_from_table: uniqueSorted(missingFromTable),
     missing_from_upstream_ids: uniqueSorted(missingFromUpstreamIds),
     invalid_entries: uniqueSorted(invalidEntries),
-    invalid_targets: uniqueSorted(targetChecks.invalidTargets),
+    invalid_targets: uniqueSorted([...targetChecks.invalidTargets, ...upstream.unreached]),
     findings_count: 0,
   };
   result.findings_count =

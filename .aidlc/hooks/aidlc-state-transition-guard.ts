@@ -12,6 +12,7 @@ import {
   enterHookWorkflow,
   type ClaudeCodeHookInput,
   decideFence,
+  delegatedAgentOf,
   ENGINE_OWNED_STATE_TRANSITIONS,
   guardStandAsideSpeaks,
   guardStoodAsideLine,
@@ -25,6 +26,7 @@ import {
   validSessionId,
   writeGuardStoodAside,
 } from "../tools/aidlc-lib.ts";
+import { withoutBunLaunchOptions } from "../tools/aidlc-runtime-paths.ts";
 import { LAUNCHER_GLOBAL_FLAGS } from "../tools/aidlc-command.ts";
 import { refuseRuntimeIntegrityViolation } from "./runtime-integrity.ts";
 
@@ -59,8 +61,9 @@ const DELEGATED_JUMP_VERBS = ["execute", "reopen"];
 // gate, and landing. merge-status and status are reads.
 const DELEGATED_UNIT_VERBS = ["adopt", "claim", "release", "participate", "publish", "pin", "gate", "land"];
 // Bolt and swarm lifecycle, the Construction autonomy grant, merge holds, and
-// checkpoint decisions; the referee's prepare and finalize belong to the
-// conductor. Its check records nothing and is admitted (DELEGATE_ADMITTED_VERBS).
+// checkpoint decisions; the referee's prepare and finalize, and the person's
+// requests recorded by allow-change and take-over, belong to the conductor. Its check records
+// nothing and is admitted (DELEGATE_ADMITTED_VERBS).
 const DELEGATED_BOLT_VERBS = [
   "start",
   "complete",
@@ -73,7 +76,7 @@ const DELEGATED_BOLT_VERBS = [
   "hold-merge",
   "release-merge",
 ];
-const DELEGATED_SWARM_VERBS = ["prepare", "finalize"];
+const DELEGATED_SWARM_VERBS = ["prepare", "finalize", "allow-change", "take-over"];
 // Question, review and pipeline-link receipts; answers is a read.
 const DELEGATED_LOG_VERBS = ["decision", "answer", "review", "link"];
 const DELEGATED_LEARNINGS_VERBS = ["persist"];
@@ -389,7 +392,7 @@ export function isLifecycleBoundaryCommand(command: string): boolean {
   // unchanged.
   const invocation =
     /(?:^|&&|\|\||[;|(\n{])[ \t]*(?:(?:command|exec)\s+)?(?:env(?:\s+-[^\s]+)*\s+)?(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|]+)\s+)*(?:[^\s"';&|({]+\/)?bun(?:\.exe)?(?:\s+run)?\s+(?:"[^"\n]*aidlc-(orchestrate|state|jump)\.ts"|'[^'\n]*aidlc-(orchestrate|state|jump)\.ts'|[^\s;&|]*aidlc-(orchestrate|state|jump)\.ts)\s+([a-z][a-z0-9-]*)\b/g;
-  for (const match of executableShellText(command).matchAll(invocation)) {
+  for (const match of executableShellText(withoutBunLaunchOptions(command)).matchAll(invocation)) {
     const tool = match[1] ?? match[2] ?? match[3];
     const verb = match[4];
     if (tool === "orchestrate" && verb === "report") return true;
@@ -932,7 +935,7 @@ function workspaceMutation(prefix: string, args: string[]): string | null {
     return `${prefix} ${workspace.noun} ${workspace.explicit ? "switch" : workspace.name}`;
   }
   if (workspace.kind === "create-intent") return `${prefix} intent create`;
-  if (workspace.kind === "archive" || workspace.kind === "unarchive") {
+  if (workspace.kind === "archive" || workspace.kind === "unarchive" || workspace.kind === "delete") {
     return `${prefix} intent ${workspace.kind}`;
   }
   if (workspace.kind === "create") {
@@ -1174,9 +1177,7 @@ export async function run(input: string): Promise<number> {
       workflow.restore();
     }
   };
-  const agentType = parsed.agent_type?.trim() ||
-    (typeof parsed.tool_input?.subagent_type === "string"
-      ? parsed.tool_input.subagent_type.trim() : "");
+  const agentType = delegatedAgentOf(parsed);
   if (agentType.length === 0) return 0;
   const delegatedCommand = delegatedLifecycleCommand(
     parsed.tool_input?.command ?? "",

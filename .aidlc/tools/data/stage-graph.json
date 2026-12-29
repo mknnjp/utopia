@@ -144,7 +144,7 @@
     "name": "Intent Capture & Framing",
     "phase": "ideation",
     "execution": "ALWAYS",
-    "condition": "First stage of every workflow — establishes the initiative's foundation",
+    "condition": "First stage of every scope that runs Ideation — establishes the initiative's foundation",
     "lead_agent": "aidlc-product-agent",
     "support_agents": [
       "aidlc-architect-agent"
@@ -1164,7 +1164,7 @@
     "name": "Refined Mockups",
     "phase": "inception",
     "execution": "CONDITIONAL",
-    "condition": "Execute when user-facing UI exists and rough mockups were produced in Ideation; for APIs, refine interaction diagrams",
+    "condition": "Execute when user-facing UI exists; for APIs, refine interaction diagrams",
     "lead_agent": "aidlc-design-agent",
     "support_agents": [
       "aidlc-product-agent"
@@ -1401,6 +1401,14 @@
       {
         "artifact": "stories",
         "required": false
+      },
+      {
+        "artifact": "mockups",
+        "required": false
+      },
+      {
+        "artifact": "interaction-spec",
+        "required": false
       }
     ],
     "requires_stage": [
@@ -1423,7 +1431,7 @@
     "reviewer_max_iterations": 2,
     "review_class": "advisory",
     "summary_confirmation": "required",
-    "inputs": "<record>/inception/domain-design/components.md, <record>/inception/requirements-analysis/requirements.md, <record>/inception/user-stories/stories.md (if produced)",
+    "inputs": "<record>/inception/domain-design/components.md, <record>/inception/requirements-analysis/requirements.md, <record>/inception/user-stories/stories.md (if produced), <record>/inception/refined-mockups/mockups.md and interaction-spec.md (if produced)",
     "outputs": "unit-of-work.md, unit-of-work-dependency.md, unit-of-work-story-map.md, traceability.json (under this stage's record dir, engine-resolved)",
     "rules_in_context": [
       {
@@ -2391,6 +2399,7 @@
       "bugfix",
       "refactor",
       "security-patch",
+      "infra",
       "classic",
       "workshop",
       "express"
@@ -2491,6 +2500,7 @@
       "bugfix",
       "refactor",
       "security-patch",
+      "infra",
       "classic",
       "workshop",
       "express"

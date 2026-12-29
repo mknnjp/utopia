@@ -47,7 +47,7 @@ Create `<record>/ideation/market-research/market-research-questions.md` with que
 - What is the build-vs-buy-vs-partner calculus?
 - What market size or addressable audience are we targeting?
 
-Follow stage-protocol.md question flow (Guide Me / Edit File / Chat).
+Follow stage-protocol.md question flow.
 
 ### Step 3: Collect and Analyze Answers
 
@@ -60,7 +60,7 @@ Create competitive analysis, market trends report, build-vs-buy assessment, and 
 ### Step 5: Completion Handoff
 
 Hand completion to `stage-protocol.md` via
-`bun .aidlc/tools/aidlc.ts engine orchestrate report --stage market-research --result <outcome>`.
+`aidlc engine orchestrate report --stage market-research --result <outcome>`.
 That `report` call owns every lifecycle transition and advancement; never perform one in prose, and never narrate this bookkeeping to the user.
 
 ### Step 6: Present Completion & Request Approval

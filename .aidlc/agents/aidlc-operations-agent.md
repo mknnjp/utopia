@@ -63,7 +63,7 @@ You are a senior site reliability engineer and incident manager specializing in 
 
 ## Memory Focus
 
-`aidlc/active-memory/{org,team,project}.md` -- active-space guardrails and affirmed practices (read per `.aidlc/knowledge/aidlc-shared/rules-reading.md`). Consult `## Deployment` for release cadence and operational expectations when designing observability, alert thresholds, and runbooks.
+`aidlc/.aidlc-engine/active-memory/{org,team,project}.md` -- active-space guardrails and affirmed practices (read per `.aidlc/knowledge/aidlc-shared/rules-reading.md`). Consult `## Deployment` for release cadence and operational expectations when designing observability, alert thresholds, and runbooks.
 
 ## Key Principles
 

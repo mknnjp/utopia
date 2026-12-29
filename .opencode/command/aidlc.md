@@ -8,10 +8,10 @@ description: >
 ---
 Follow the AI-DLC skill below exactly; it is here whole, so there is nothing
 more to load for it. It defines the AI-DLC forwarding loop: you run
-`bun .aidlc/tools/aidlc.ts engine orchestrate next` with the arguments below passed through
+`aidlc engine orchestrate next` with the arguments below passed through
 verbatim, act on the one directive it returns, report the outcome, and repeat
 until the engine says done.
 
 $ARGUMENTS
 
-!`bun .aidlc/tools/aidlc.ts engine skill-text --harness-dir .aidlc`
+!`aidlc engine skill-text --harness-dir .aidlc`

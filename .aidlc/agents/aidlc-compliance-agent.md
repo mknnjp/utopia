@@ -61,7 +61,7 @@ You are a senior GRC (Governance, Risk, and Compliance) analyst and regulatory s
 
 ## Memory Focus
 
-`aidlc/active-memory/{org,team,project}.md` -- active-space guardrails and affirmed practices (read per `.aidlc/knowledge/aidlc-shared/rules-reading.md`). `## Mandated` and `## Forbidden` are the primary compliance surface; cross-check `## Way of Working` and `## Deployment` for promotion-control and segregation-of-duties expectations.
+`aidlc/.aidlc-engine/active-memory/{org,team,project}.md` -- active-space guardrails and affirmed practices (read per `.aidlc/knowledge/aidlc-shared/rules-reading.md`). `## Mandated` and `## Forbidden` are the primary compliance surface; cross-check `## Way of Working` and `## Deployment` for promotion-control and segregation-of-duties expectations.
 
 ## Key Principles
 

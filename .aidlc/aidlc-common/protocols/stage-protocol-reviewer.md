@@ -64,7 +64,7 @@ through normal recovery; do not rewrite receipts or assume a new receipt format.
 
 1. **Invoke reviewer sub-agent.** Before every dispatch, not only the first,
    record the request:
-   `bun .aidlc/tools/aidlc.ts engine log review --stage "<directive.stage>" --reviewer "<directive.reviewer>" --iteration <n>`;
+   `aidlc engine log review --stage "<directive.stage>" --reviewer "<directive.reviewer>" --iteration <n>`;
    add `--unit "<directive.unit>"` on a per-unit stage and `--single` on an
    isolated stage run. The request is accepted only after the stage's
    consolidated answers are confirmed and every verifiable required output
@@ -104,7 +104,7 @@ through normal recovery; do not rewrite receipts or assume a new receipt format.
 
    On a re-dispatch (adversarial iteration greater than 1, a Part 0 revision
    re-review, or stale-receipt recovery), run
-   `bun .aidlc/tools/aidlc-review-brief.ts context --stage "<directive.stage>"`;
+   `aidlc engine review-brief context --stage "<directive.stage>"`;
    add `--unit "<directive.unit>"` on a per-unit review. Retain the complete
    stdout as `Prior findings` for the dispatch brief. The tool renders open
    findings to re-check and settled decisions from the engine-owned list. It
@@ -117,6 +117,12 @@ through normal recovery; do not rewrite receipts or assume a new receipt format.
    request's `dispatchAgent` when it returns one, as the reviewer-unit module
    says). The request remains unmatched while the reviewer runs, so the
    approval gate and completion stay blocked.
+
+   Every dispatch starts a new reviewer subagent, re-dispatches included.
+   Never continue a reviewer from an earlier dispatch (of this stage, another
+   stage, or another Unit) by sending it a message: it still holds its earlier
+   reviews, which undoes the independent judgment below and grows its context
+   with every stage.
 
    Pass:
    - The stage definition file path (`directive.stage_file`)
@@ -179,7 +185,7 @@ through normal recovery; do not rewrite receipts or assume a new receipt format.
    projects out a terminal `## Review` section left in the plan by a review
    recorded before review records existed; nothing new is written there.
 
-3. **Read verdict.** After the reviewer returns (when the dispatch comes back before its review exists, run `bun .aidlc/tools/aidlc.ts engine orchestrate wait --stage <directive.stage> --for review --review-file <reviewFile>` and re-run it while it answers `status: waiting`; never a shell loop), record the terminal receipt with the same `aidlc-log.ts review` command plus `--verdict <READY|NOT-READY>` (and the same `--unit` / `--single` fields). The logger reads the review from the request's `reviewFile` (a `--review-file <path>` must name that same file), validates it with Bun's Markdown parser (fenced/inline code and HTML comments cannot supply or conflict with authority fields, list/blockquote/table containers cannot mint ownership, and rendered Markdown or raw-HTML H1/H2 headings are section escapes), rechecks current summary confirmation and output admission, proves from one coherent snapshot that the review manifest (including reviewed output bytes and bound question content) and the request-time source identity are unchanged, and then writes the review record `<record>/.aidlc-engine/reviews/<stage>/stage/<attempt>/<iteration>.json` (or the Unit path under `units/<unit>/`) (verdict, findings, reviewer, request id, artifact and source fingerprints, and the review text) in the same locked transaction as the `REVIEW_COMPLETED` row that names the record and pins its digest. The record is the review; only this command writes one, and a record edited afterwards stops being the review because its digest no longer matches. The review file is the reviewer's: never rewrite or edit it yourself (dispatch the reviewer again instead). A verdict whose file changed after the reviewer finished (its bytes no longer match the digest the reviewer's `SUBAGENT_COMPLETED` row recorded) still records, as the file reads, marked `Review Edited After Reviewer: yes`: it is on record as an edited review, not the reviewer's, and the approval gate tells the person so in one line (under relaxed or off, as an accepted change said once with the verdict). The reviewer's own `**Verdict Dictated:** yes|no` line records as written (`Review Verdict Dictated: yes` or `no`; a missing or unreadable line records nothing); on `yes` the verdict command and the gate say in one line that the reviewer was told what to conclude before it looked. The command's JSON returns `reviewRecord`, the record's path relative to the intent record. It also writes a readable copy with the full engine-owned list as of this review at `<stage dir>/reviews/review-NN.md`, beside the artifact the review is about, and returns it as `reviewMarkdown`; the copy is not an artifact, nothing reads it back, and the JSON record stays the review. Except for a `--single` run and a Unit reviewed in a swarm batch or a wave, the JSON can also carry `agent_note`, your next step with its exact command: `next` when the person wrote while the review ran (their words come first, so nothing runs before it), otherwise the next pass's request, or, when no further pass follows, stage-completion verification and then the learnings question or the approval gate's `report` (for a Unit, its completion while it is still open, then `next`, which names the Unit's step). Follow it; a recorded verdict never ends the turn.
+3. **Read verdict.** After the reviewer returns (when the dispatch comes back before its review exists, run `aidlc engine orchestrate wait --stage <directive.stage> --for review --review-file <reviewFile>` and re-run it while it answers `status: waiting`; never a shell loop), record the terminal receipt with the same `aidlc-log.ts review` command plus `--verdict <READY|NOT-READY>` (and the same `--unit` / `--single` fields). The logger reads the review from the request's `reviewFile` (a `--review-file <path>` must name that same file), validates it with Bun's Markdown parser (fenced/inline code and HTML comments cannot supply or conflict with authority fields, list/blockquote/table containers cannot mint ownership, and rendered Markdown or raw-HTML H1/H2 headings are section escapes), rechecks current summary confirmation and output admission, proves from one coherent snapshot that the review manifest (including reviewed output bytes and bound question content) and the request-time source identity are unchanged, and then writes the review record `<record>/.aidlc-engine/reviews/<stage>/stage/<attempt>/<iteration>.json` (or the Unit path under `units/<unit>/`) (verdict, findings, reviewer, request id, artifact and source fingerprints, and the review text) in the same locked transaction as the `REVIEW_COMPLETED` row that names the record and pins its digest. The record is the review; only this command writes one, and a record edited afterwards stops being the review because its digest no longer matches. The review file is the reviewer's: never rewrite or edit it yourself (dispatch the reviewer again instead). A verdict whose file changed after the reviewer finished (its bytes no longer match the digest the reviewer's `SUBAGENT_COMPLETED` row recorded) still records, as the file reads, marked `Review Edited After Reviewer: yes`: it is on record as an edited review, not the reviewer's, and the approval gate tells the person so in one line (under relaxed or off, as an accepted change said once with the verdict). The reviewer's own `**Verdict Dictated:** yes|no` line records as written (`Review Verdict Dictated: yes` or `no`; a missing or unreadable line records nothing); on `yes` the verdict command and the gate say in one line that the reviewer was told what to conclude before it looked. The command's JSON returns `reviewRecord`, the record's path relative to the intent record. It also writes a readable copy with the full engine-owned list as of this review at `<stage dir>/reviews/review-NN.md`, beside the artifact the review is about, and returns it as `reviewMarkdown`; the copy is not an artifact, nothing reads it back, and the JSON record stays the review. Except for a `--single` run and a Unit reviewed in a swarm batch or a wave, the JSON can also carry `agent_note`, your next step with its exact command: `next` when the person wrote while the review ran (their words come first, so nothing runs before it), otherwise the next pass's request, or, when no further pass follows, stage-completion verification and then the learnings question or the approval gate's `report` (for a Unit, its completion while it is still open, then `next`, which names the Unit's step). Follow it; a recorded verdict never ends the turn.
 
    Anything else is an INCOMPLETE attempt, not a verdict: no review file at all (the reviewer has a hard turn cap and may have been stopped before writing it; the request opened an empty slot, so a missing file means an incomplete review on every path, first entry or revision alike), a review with no canonical verdict line or one that does not match `--verdict`, forged/missing/conflicting duplicate ownership fields, a later top-level heading the logger cannot make level 3, or a malformed findings report (once the request's retry is spent, a findings report is the one defect that records instead; see below). The logger refuses these; a malformed audit `REVIEW_COMPLETED` row is ignored and does not consume the pending request. A review file that is whole except for top-level `#` or `##` heading lines (for example `## What I verified`) is not one of these: the logger records those lines as `###`, checks the result the same way, and records the verdict, so the reviewer is not dispatched again.
 
@@ -252,7 +258,7 @@ through normal recovery; do not rewrite receipts or assume a new receipt format.
    **A review the person asks for.** When the person asks for a review of a
    stage, or of a Unit they already approved, record it through AI-DLC the
    first time they ask, under every Guard Policy (`strict`, `relaxed`, and
-   `off` alike): run step 1's `bun .aidlc/tools/aidlc.ts engine log review` request for that
+   `off` alike): run step 1's `aidlc engine log review` request for that
    stage (and `--unit`) at the next iteration with `--person-asked`, dispatch the reviewer, and
    record its verdict as in step 3. The engine never refuses it for want of
    passes, past the cap or a spent recovery; the cap and the one recovery
@@ -274,21 +280,21 @@ through normal recovery; do not rewrite receipts or assume a new receipt format.
    obligation is met by following this protocol rather than by a refusal.
    **Review brief (required at every reviewer-backed human gate).** Before the
    structured approval question, run
-   `bun .aidlc/tools/aidlc-review-brief.ts review --stage "<directive.stage>" --why <first|revision|stale>`;
+   `aidlc engine review-brief review --stage "<directive.stage>" --why <first|revision|stale>`;
    on the final `gate: true` re-entry of a per-unit stage, omit `--unit` because
    that one human decision covers every Unit and approval records dispositions
    for every Unit's open findings. At a Unit's own approval (its Construction
    checkpoint, or its team Unit gate), add `--unit "<unit>"`: that approval covers
-   only that Unit, and the brief shows only its review. Unit-filtered `context` output remains mandatory for
+   only that Unit, and the brief shows only that Unit's reviews. Unit-filtered `context` output remains mandatory for
    each reviewer dispatch. Select `first` after the initial review, `revision`
    after a requested revision, and `stale` after artifact/source invalidation or
    a backward jump. Print stdout verbatim. It deterministically renders the
-   stage, plain-language outcome, path-specific reason, every review artifact
-   and derived findings table, and the two decision effects without exposing
+   stage, plain-language outcome, path-specific reason, and the derived findings
+   table without exposing
    the raw verdict token. On the
    terminal incomplete-attempt fallback the brief names the review that did not
    finish; when what the reviewer returned says why it stopped (for example that
-   it had no tool to write files), add `--fallback-finding "<why, in one plain sentence>"`.
+   it had no tool to write files), add `--fallback-finding '<why, in one plain sentence>'`.
 
    This tool output is the opening of the reviewer-backed gate presentation;
    the `**Review:**` artifact-path line and structured approval question follow
@@ -306,12 +312,12 @@ through normal recovery; do not rewrite receipts or assume a new receipt format.
      `Fix requested` and stays open for the next review.
    - **Request Changes** leaves open findings unresolved. When the human
      explicitly rejects a finding as inapplicable, append
-     `--reject-finding "<review-artifact>#R-NN=<exact human reason>"` to the
+     `--reject-finding '<review-artifact>#R-NN=<exact human reason>'` to the
      rejection command (the rejected report, or a checkpoint's
      `--action reject`) for each rejected finding. When the human
      disagrees that a reviewer-fixed finding is fixed (for example
      `R-03 isn't fixed: <why>`), append
-     `--reopen-finding "<review-artifact>#R-03=<why>"`. The review artifact
+     `--reopen-finding '<review-artifact>#R-03=<why>'`. The review artifact
      may be its file name (`components#R-01`), or left out when one current
      finding carries the id; when two findings share it, the refusal names
      both. Never
@@ -388,7 +394,7 @@ re-presented gate using the required Review brief).
 
 ### Files and commands
 
-Write and edit files yourself with your file tools, never through the shell (no heredoc, no `echo`, `printf`, or `python3` writing a file, no `sed -i`, no `mkdir`; the file-write tool creates any missing folder). A command the person asks for, or one the plan names (a package install, a build, a scaffolder, a migration, a formatter, a code generator, even a `mkdir`), still runs as written. Do not stash, reset, check out over, restore or clean the person's working tree, and do not install what the plan does not name: for a before-and-after comparison, run the check on the unchanged tree before you edit. Every file you make on your own, a scratch file, a helper script, a command's output, stays inside the project (nothing in /tmp or any folder outside it), and a command's output is read from the tool result, never sent to a file; a file the person asks for, or one the plan names, goes where they say. Quote a pattern meant for the program, not the shell (`--include='*.ts'`), and never start an argument with `=`: zsh, the macOS default shell, stops on both. Read, list, and search (your own knowledge files included) with your file tools where you have them; where the shell is your only way to read, use one plain read command (no `cd` before it, no pipe or second command after it). Run every AI-DLC command exactly as written, as a command of its own (no `cd` before it, no pipe or second command after it), keeping its path as written (never a full path): a shell line can stop and ask the person to approve it. The review file's folder already exists: the review request creates it.
+Write and edit files yourself with your file tools, never through the shell (no heredoc, no `echo`, `printf`, or `python3` writing a file, no `sed -i`, no `mkdir`; the file-write tool creates any missing folder). A command the person asks for, or one the plan names (a package install, a build, a scaffolder, a migration, a formatter, a code generator, even a `mkdir`), still runs as written. Do not stash, reset, check out over, restore or clean the person's working tree, and do not install what the plan does not name: for a before-and-after comparison, run the check on the unchanged tree before you edit. Every file you make on your own, a scratch file, a helper script, a command's output, stays inside the project (nothing in /tmp or any folder outside it), and a command's output is read from the tool result, never sent to a file; a file the person asks for, or one the plan names, goes where they say. Quote a pattern meant for the program, not the shell (`--include='*.ts'`), and never start an argument with `=`: zsh, the macOS default shell, stops on both. Read, list, and search (your own knowledge files included) with your file tools where you have them; where the shell is your only way to read, use one plain read command (no `cd` before it, no pipe or second command after it). Run every AI-DLC command exactly as written, as a command of its own (no `cd` before it, no pipe or second command after it), keeping its path as written (never a full path): a shell line can stop and ask the person to approve it.
 
 ### What the reviewer does NOT do
 

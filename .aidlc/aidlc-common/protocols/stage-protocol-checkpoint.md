@@ -12,7 +12,7 @@ A `run-stage` with `construction_checkpoint` carries `kind` (`unit` or
 display label. Use the exact Unit and kind the engine emitted:
 
 ```bash
-bun .aidlc/tools/aidlc.ts engine bolt checkpoint --action status --unit "<unit>" --kind <unit|skeleton>
+aidlc engine bolt checkpoint --action status --unit "<unit>" --kind <unit|skeleton>
 ```
 
 `verify` runs the intent's recorded, human-authorized **Construction Verification
@@ -44,7 +44,7 @@ command finds the session it runs in by itself, so pass no session and never
 look one up:
 
 ```bash
-bun .aidlc/tools/aidlc.ts engine log decision --stage "<directive.stage>" --checkpoint verification-command --command-file verification-command.txt --decision "Use this command to verify each completed Unit?" --options "Approve,Request Changes"
+aidlc engine log decision --stage "<directive.stage>" --checkpoint verification-command --command-file verification-command.txt --decision "Use this command to verify each completed Unit?" --options "Approve,Request Changes"
 ```
 
 Render this structured question through the harness's question binding. Copy the
@@ -72,8 +72,8 @@ asked, and a reply to another question does not count. When they
 approve, record their answer, and set the command:
 
 ```bash
-bun .aidlc/tools/aidlc.ts engine log answer --stage "<directive.stage>" --checkpoint verification-command --command-file verification-command.txt --details "Approve"
-bun .aidlc/tools/aidlc.ts engine state set-construction-verification-command --command-file verification-command.txt
+aidlc engine log answer --stage "<directive.stage>" --checkpoint verification-command --command-file verification-command.txt --details "Approve"
+aidlc engine state set-construction-verification-command --command-file verification-command.txt
 ```
 
 For **Request Changes**, record the same `log answer` with
@@ -91,13 +91,24 @@ When the new directive confirms `command_authorized: true`, verify with the
 recorded command:
 
 ```bash
-bun .aidlc/tools/aidlc.ts engine bolt checkpoint --action verify --unit "<unit>" --kind <unit|skeleton>
+aidlc engine bolt checkpoint --action verify --unit "<unit>" --kind <unit|skeleton>
 ```
 
 The verifier stores proof bound to the current artifacts, source, attempt, and
 authorized command's SHA-256 plus the complete canonical command as its display
 label. File presence, a claimed demonstration, a placeholder command, or a previous
-pass is not verification. A failed check halts. A check that changes the Unit's
+pass is not verification. A failed check halts, unless it ran to its end and the
+person says to approve the Unit (or skeleton) as it is: then run `verify` again with
+`--over-failed-check --message <id>`, `<id>` the message they said it in (with
+`--over-unfinished-review` too when their words also go over a review that did not
+finish). When its result carries `check_not_passed` and `next_step`, the check
+still did not pass and their words are the approval: say each `change_notices`
+line that `verify` returned, then follow `next_step`, which names the `approve` to
+run at once without asking anything, before you re-run `next`, and say each
+`change_notices` line `approve` returns. If the check passed this time, go on as
+for any verified checkpoint. Only a strict the team
+locks keeps the check required: `verify` refuses, and its refusal says what comes
+next. A check that changes the Unit's
 files while it runs (a formatter, a generator) runs once more against the files as
 they are then; if it changes them again, its proof's `error` says to use a check
 that leaves the files as they are. Long output never fails a passing check. Re-run `next` after verification;
@@ -155,7 +166,9 @@ approval question or claim verification succeeded while it is unverified. After 
 directive and verify the current result. If no real project check exists,
 resolve that gap with the human before claiming a pass.
 
-Only a verified checkpoint can be approved. A skeleton always needs a real
+Only a verified checkpoint can be approved, or one whose failed check the person
+said to approve as it is (`check_not_passed`; their words are its human
+approval, for a skeleton too). A skeleton always needs a real
 human approval. An ordinary Unit needs one when `human_required` is true
 (`unset`/`gated`); under an explicit autonomous grant the conductor may approve
 the verified ordinary Unit automatically. At a human checkpoint, take the section
@@ -177,7 +190,7 @@ authorized command digest. The command finds the session it runs in by itself,
 so pass no session and never look one up:
 
 ```bash
-bun .aidlc/tools/aidlc.ts engine bolt checkpoint --action ask --unit "<unit>" --kind <unit|skeleton>
+aidlc engine bolt checkpoint --action ask --unit "<unit>" --kind <unit|skeleton>
 ```
 
 When `ask` returns `earlier_reply`, the person already answered in this chat
@@ -188,7 +201,7 @@ nothing (a question of theirs, talk about something else), present the question
 as below and wait; their reply counts together with those words.
 
 Then present the choices and wait for the human. When `ask` returns
-`left_out`, `changed_files` or `check_offer`, say each as written just before the question. Show the complete recorded
+`check_findings`, `left_out`, `changed_files` or `check_offer`, say each as written just before the question. Show the complete recorded
 command, never abbreviated, in the approval question: "Verified with
 `<full command>` (exit 0). Approve this completed <unit>?" Use the full
 `verification_command` from the current tool output, with a code-span delimiter
@@ -206,7 +219,7 @@ to be redone, so the line is instead "<unit>'s design was redone and its review
 says <verdict>. Approve it?" ("code" in place of "design" when
 `rechecked.changed` is code). On a `NOT-READY` verdict, print the Review brief
 first, as the reviewer module asks after a recovery verdict:
-`bun .aidlc/tools/aidlc-review-brief.ts review --stage "<directive.stage>" --unit "<unit>" --why stale`.
+`aidlc engine review-brief review --stage "<directive.stage>" --unit "<unit>" --why stale`.
 The human's reply to this checkpoint question, in this chat or a new one,
 authorizes the action you read from it: approve, or reject with what they asked
 to change (their words are kept with the record; add `--reason` when you want to
@@ -216,7 +229,7 @@ newest question asked; run the approve or reject command there, with no session,
 and never ask it again. A reply to a different question does not count. When they approved and asked for a change,
 approve, then make the change and say in one line what you changed. Add
 `--fix-finding "<review-artifact>#R-NN"` to `approve` for each review finding they
-asked to have fixed, and `--reject-finding "<review-artifact>#R-NN=<their reason>"`
+asked to have fixed, and `--reject-finding '<review-artifact>#R-NN=<their reason>'`
 to `reject` for each one they rejected. The response is
 one-shot and bound to this Unit, kind, current fingerprint, verification proof ID,
 and authorized command digest. If the checkpoint changes, obtain a new directive,
@@ -227,11 +240,11 @@ question-and-answer flow.
 
 ```bash
 # Only after the human chose Approve:
-bun .aidlc/tools/aidlc.ts engine bolt checkpoint --action approve --unit "<unit>" --kind <unit|skeleton> --user-input 'Approve'
+aidlc engine bolt checkpoint --action approve --unit "<unit>" --kind <unit|skeleton> --user-input 'Approve'
 # Automatic approval: verified ordinary Unit and human_required: false only.
-bun .aidlc/tools/aidlc.ts engine bolt checkpoint --action approve --unit "<unit>" --kind unit
+aidlc engine bolt checkpoint --action approve --unit "<unit>" --kind unit
 # Only after the human chose Request Changes and supplied feedback:
-bun .aidlc/tools/aidlc.ts engine bolt checkpoint --action reject --unit "<unit>" --kind <unit|skeleton> --user-input 'Request Changes' --reason '<human feedback>'
+aidlc engine bolt checkpoint --action reject --unit "<unit>" --kind <unit|skeleton> --user-input 'Request Changes' --reason '<human feedback>'
 ```
 
 After approval or rejection, re-run `next`. Never use a checkpoint approval as

@@ -11,7 +11,7 @@ argument-hint: ""
 user-invocable: true
 ---
 
-# AI-DLC Stage Runner — performance-validation
+# AI-DLC Stage Runner - performance-validation
 
 Run the `performance-validation` stage on its own. This is opt-in packaging over
 `/aidlc --stage performance-validation --single`; the same stage is always reachable via
@@ -22,7 +22,7 @@ that flag without this skill.
 1. Ask the engine for the single-stage directive:
 
    ```bash
-   bun .aidlc/tools/aidlc-orchestrate.ts next --stage performance-validation --single
+   aidlc engine orchestrate next --stage performance-validation --single
    ```
 
    The engine emits one `run-stage` directive for `performance-validation` (carrying the
@@ -34,7 +34,7 @@ that flag without this skill.
    first instead. For each part, apply `directive.rules_content` in array
    order and keep it as this stage's rules, and adopt `conductor_persona` when
    the part carries it. Then run
-   `bun .aidlc/tools/aidlc-orchestrate.ts continue <directive.receipt>` (the
+   `aidlc engine orchestrate continue <directive.receipt>` (the
    receipt is the 8-character string printed at the top of the directive; copy
    it, never rebuild it) and act on the directive that comes back. Do not call
    `report` for a part or tell the user about it. Repeat until the
@@ -52,10 +52,10 @@ that flag without this skill.
 3. When the stage's work is done, commit the single-stage record:
 
    ```bash
-   bun .aidlc/tools/aidlc-orchestrate.ts report --single --stage performance-validation --result completed
+   aidlc engine orchestrate report --single --stage performance-validation --result completed
    ```
 
    This records a STAGE_STARTED / STAGE_COMPLETED pair under a synthetic workflow
-   id and stops. It NEVER writes the main workflow's `Current Stage` — a
+   id and stops. It NEVER writes the main workflow's `Current Stage` - a
    single-stage run is isolated by design (the tool refuses to advance the main
    workflow).

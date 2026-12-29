@@ -73,14 +73,14 @@ Create SLO compliance report, AWS Cost Explorer analysis & optimization recommen
 ### Step 4: Completion Handoff
 
 Hand completion to `stage-protocol.md` via
-`bun .aidlc/tools/aidlc.ts engine orchestrate report --stage feedback-optimization --result <outcome>`.
+`aidlc engine orchestrate report --stage feedback-optimization --result <outcome>`.
 That `report` call owns every lifecycle transition and advancement; never perform one in prose, and never narrate this bookkeeping to the user.
 
 ### Step 5: Present Completion & Request Approval
 
 Completion emoji: :recycle:
 Review path: `<record>/operation/feedback-optimization/`
-Approval gate: Approve (workflow complete) / Request Changes / Start New Ideation Cycle.
+Approval gate: Approve (workflow complete) / Request Changes.
 
 This is the final stage. Upon approval, the full AI-DLC workflow is complete. The feedback loop document feeds insights back into the next Ideation cycle if the user chooses to continue iterating.
 
