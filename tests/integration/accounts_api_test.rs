@@ -460,6 +460,116 @@ async fn validates_required_fields_on_create() {
     assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
 }
 
+#[tokio::test]
+#[ignore = "requires Docker daemon"]
+async fn updates_account_fields_and_returns_200() {
+    let test_db = start_postgres().await;
+    let config = test_config(test_db.database_url.clone());
+    let state = build_test_state(test_db.pool.clone(), config);
+    let app = build_router(state.clone());
+
+    let user = create_user(&test_db.pool, "frank@example.com").await;
+    set_user_primary_currency(&test_db.pool, user.id, "USD").await;
+    let principal = Principal {
+        user_id: user.id,
+        email: user.email.clone(),
+    };
+    let token = state
+        .token_service
+        .issue_token("update-test".to_string(), &principal, &test_db.pool)
+        .await
+        .expect("issue token")
+        .data
+        .token;
+
+    let create_body = serde_json::json!({
+        "name": "Original Checking",
+        "type": "asset",
+        "account_role": "defaultAsset",
+        "notes": "Initial notes"
+    });
+
+    let create_req = Request::builder()
+        .uri("/api/v1/accounts")
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .method("POST")
+        .body(Body::from(
+            serde_json::to_string(&create_body).expect("json"),
+        ))
+        .expect("request");
+
+    let create_resp = app.clone().oneshot(create_req).await.expect("response");
+    assert_eq!(create_resp.status(), StatusCode::CREATED);
+
+    let create_payload: Value = serde_json::from_slice(
+        &to_bytes(create_resp.into_body(), usize::MAX)
+            .await
+            .expect("body"),
+    )
+    .expect("json");
+    let account_id = create_payload["data"]["id"].as_str().unwrap().to_string();
+
+    let update_body = serde_json::json!({
+        "name": "Updated Checking",
+        "active": false,
+        "include_net_worth": false,
+        "notes": "Updated notes"
+    });
+
+    let update_req = Request::builder()
+        .uri(format!("/api/v1/accounts/{account_id}"))
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .method("PUT")
+        .body(Body::from(
+            serde_json::to_string(&update_body).expect("json"),
+        ))
+        .expect("request");
+
+    let update_resp = app.clone().oneshot(update_req).await.expect("response");
+    assert_eq!(update_resp.status(), StatusCode::OK);
+
+    let payload: Value = serde_json::from_slice(
+        &to_bytes(update_resp.into_body(), usize::MAX)
+            .await
+            .expect("body"),
+    )
+    .expect("json");
+
+    let attrs = &payload["data"]["attributes"];
+    assert_eq!(attrs["name"], json!("Updated Checking"));
+    assert_eq!(attrs["active"], json!(false));
+    assert_eq!(attrs["include_net_worth"], json!(false));
+    assert_eq!(attrs["notes"], json!("Updated notes"));
+
+    // Ensure the changes were persisted, not only returned from the UPDATE ... RETURNING row.
+    let get_req = Request::builder()
+        .uri(format!("/api/v1/accounts/{account_id}"))
+        .header("authorization", format!("Bearer {token}"))
+        .body(Body::empty())
+        .expect("request");
+
+    let get_resp = app.oneshot(get_req).await.expect("response");
+    assert_eq!(get_resp.status(), StatusCode::OK);
+
+    let persisted: Value = serde_json::from_slice(
+        &to_bytes(get_resp.into_body(), usize::MAX)
+            .await
+            .expect("body"),
+    )
+    .expect("json");
+    assert_eq!(
+        persisted["data"]["attributes"]["name"],
+        json!("Updated Checking")
+    );
+    assert_eq!(persisted["data"]["attributes"]["active"], json!(false));
+    assert_eq!(
+        persisted["data"]["attributes"]["notes"],
+        json!("Updated notes")
+    );
+}
+
 fn test_config(database_url: String) -> AppConfig {
     AppConfig {
         database_url,

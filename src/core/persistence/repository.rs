@@ -709,34 +709,34 @@ impl AccountWriteRepository for PgAccountRepository {
 
         if let Some(v) = name {
             sep.push("name = ");
-            sep.push_bind(v);
+            sep.push_bind_unseparated(v);
         }
         if let Some(v) = account_type {
             sep.push("account_type = ");
-            sep.push_bind(v);
+            sep.push_bind_unseparated(v);
         }
         if let Some(v) = currency_code {
             sep.push("currency_code = ");
-            sep.push_bind(v);
+            sep.push_bind_unseparated(v);
         }
         if let Some(v) = active {
             sep.push("active = ");
-            sep.push_bind(v);
+            sep.push_bind_unseparated(v);
         }
         if let Some(v) = include_net_worth {
             sep.push("include_net_worth = ");
-            sep.push_bind(v);
+            sep.push_bind_unseparated(v);
         }
         if let Some(v) = virtual_balance {
             sep.push("virtual_balance = ");
-            sep.push_bind(v);
+            sep.push_bind_unseparated(v);
         }
 
         // Handle Option<Option<T>>: Some(Some(v)) sets the value, Some(None) sets to NULL
         if let Some(ref v) = account_role {
             if let Some(val) = v {
                 sep.push("account_role = ");
-                sep.push_bind(val);
+                sep.push_bind_unseparated(val);
             } else {
                 sep.push("account_role = NULL");
             }
@@ -744,7 +744,7 @@ impl AccountWriteRepository for PgAccountRepository {
         if let Some(ref v) = iban {
             if let Some(val) = v {
                 sep.push("iban = ");
-                sep.push_bind(val);
+                sep.push_bind_unseparated(val);
             } else {
                 sep.push("iban = NULL");
             }
@@ -752,7 +752,7 @@ impl AccountWriteRepository for PgAccountRepository {
         if let Some(ref v) = bic {
             if let Some(val) = v {
                 sep.push("bic = ");
-                sep.push_bind(val);
+                sep.push_bind_unseparated(val);
             } else {
                 sep.push("bic = NULL");
             }
@@ -760,7 +760,7 @@ impl AccountWriteRepository for PgAccountRepository {
         if let Some(ref v) = account_number {
             if let Some(val) = v {
                 sep.push("account_number = ");
-                sep.push_bind(val);
+                sep.push_bind_unseparated(val);
             } else {
                 sep.push("account_number = NULL");
             }
@@ -768,7 +768,7 @@ impl AccountWriteRepository for PgAccountRepository {
         if let Some(ref v) = notes {
             if let Some(val) = v {
                 sep.push("notes = ");
-                sep.push_bind(val);
+                sep.push_bind_unseparated(val);
             } else {
                 sep.push("notes = NULL");
             }
@@ -776,7 +776,7 @@ impl AccountWriteRepository for PgAccountRepository {
         if let Some(ref v) = liability_type {
             if let Some(val) = v {
                 sep.push("liability_type = ");
-                sep.push_bind(val);
+                sep.push_bind_unseparated(val);
             } else {
                 sep.push("liability_type = NULL");
             }
@@ -784,7 +784,7 @@ impl AccountWriteRepository for PgAccountRepository {
         if let Some(ref v) = liability_direction {
             if let Some(val) = v {
                 sep.push("liability_direction = ");
-                sep.push_bind(val);
+                sep.push_bind_unseparated(val);
             } else {
                 sep.push("liability_direction = NULL");
             }
@@ -792,7 +792,7 @@ impl AccountWriteRepository for PgAccountRepository {
         if let Some(ref v) = interest {
             if let Some(val) = v {
                 sep.push("interest = ");
-                sep.push_bind(val);
+                sep.push_bind_unseparated(val);
             } else {
                 sep.push("interest = NULL");
             }
@@ -800,7 +800,7 @@ impl AccountWriteRepository for PgAccountRepository {
         if let Some(ref v) = interest_period {
             if let Some(val) = v {
                 sep.push("interest_period = ");
-                sep.push_bind(val);
+                sep.push_bind_unseparated(val);
             } else {
                 sep.push("interest_period = NULL");
             }
@@ -808,7 +808,7 @@ impl AccountWriteRepository for PgAccountRepository {
         if let Some(ref v) = cc_type {
             if let Some(val) = v {
                 sep.push("cc_type = ");
-                sep.push_bind(val);
+                sep.push_bind_unseparated(val);
             } else {
                 sep.push("cc_type = NULL");
             }
@@ -816,7 +816,7 @@ impl AccountWriteRepository for PgAccountRepository {
         if let Some(ref v) = cc_monthly_payment_date {
             if let Some(val) = v {
                 sep.push("cc_monthly_payment_date = ");
-                sep.push_bind(val);
+                sep.push_bind_unseparated(val);
             } else {
                 sep.push("cc_monthly_payment_date = NULL");
             }
@@ -824,7 +824,7 @@ impl AccountWriteRepository for PgAccountRepository {
         if let Some(ref v) = opening_balance_date {
             if let Some(val) = v {
                 sep.push("opening_balance_date = ");
-                sep.push_bind(val);
+                sep.push_bind_unseparated(val);
             } else {
                 sep.push("opening_balance_date = NULL");
             }
@@ -1192,28 +1192,28 @@ impl TransactionWriteRepository for PgTransactionRepository {
 
         if let Some(v) = request.description {
             sep.push("description = ");
-            sep.push_bind(v);
+            sep.push_bind_unseparated(v);
         }
         if let Some(v) = request.amount {
             sep.push("amount = ");
-            sep.push_bind(v);
+            sep.push_bind_unseparated(v);
         }
         if let Some(v) = request.date {
             sep.push("date = ");
-            sep.push_bind(v);
+            sep.push_bind_unseparated(v);
         }
         if let Some(v) = request.transaction_type {
             sep.push("transaction_type = ");
-            sep.push_bind(v);
+            sep.push_bind_unseparated(v);
         }
         if let Some(v) = request.currency_code {
             sep.push("currency_code = ");
-            sep.push_bind(v);
+            sep.push_bind_unseparated(v);
         }
         if let Some(ref v) = request.source_id {
             if let Some(val) = v {
                 sep.push("source_id = ");
-                sep.push_bind(val);
+                sep.push_bind_unseparated(val);
             } else {
                 sep.push("source_id = NULL");
             }
@@ -1221,7 +1221,7 @@ impl TransactionWriteRepository for PgTransactionRepository {
         if let Some(ref v) = request.destination_id {
             if let Some(val) = v {
                 sep.push("destination_id = ");
-                sep.push_bind(val);
+                sep.push_bind_unseparated(val);
             } else {
                 sep.push("destination_id = NULL");
             }
@@ -1229,7 +1229,7 @@ impl TransactionWriteRepository for PgTransactionRepository {
         if let Some(ref v) = request.category_name {
             if let Some(val) = v {
                 sep.push("category_name = ");
-                sep.push_bind(val);
+                sep.push_bind_unseparated(val);
             } else {
                 sep.push("category_name = NULL");
             }
@@ -1237,14 +1237,14 @@ impl TransactionWriteRepository for PgTransactionRepository {
         if let Some(ref v) = request.notes {
             if let Some(val) = v {
                 sep.push("notes = ");
-                sep.push_bind(val);
+                sep.push_bind_unseparated(val);
             } else {
                 sep.push("notes = NULL");
             }
         }
         if let Some(v) = request.reconciled {
             sep.push("reconciled = ");
-            sep.push_bind(v);
+            sep.push_bind_unseparated(v);
         }
 
         if builder.sql().as_str().ends_with("SET ") {
