@@ -54,8 +54,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FireflySingleEnvelopeAccount'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '422':
           $ref: '#/components/responses/ValidationError'
         '500':
@@ -74,6 +78,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FireflySingleEnvelopeAccount'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -97,10 +103,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FireflySingleEnvelopeAccount'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '422':
           $ref: '#/components/responses/ValidationError'
         '500':
@@ -112,6 +122,8 @@ paths:
       responses:
         '204':
           description: Account deleted
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -136,8 +148,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TokenIssuanceResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '422':
           $ref: '#/components/responses/ValidationError'
         '500':
@@ -152,6 +168,8 @@ paths:
       responses:
         '204':
           description: Token revoked
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -178,10 +196,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TokenIssuanceResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '422':
           $ref: '#/components/responses/ValidationError'
+        '429':
+          description: Rate limited
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FireflyErrorResponse'
         '500':
           $ref: '#/components/responses/ServerError'
   /metrics:
@@ -215,6 +243,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FireflyListEnvelopeTransaction'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -256,6 +286,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FireflyListEnvelopeTransaction'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '422':
@@ -279,8 +311,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FireflySingleEnvelopeTransaction'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '422':
           $ref: '#/components/responses/ValidationError'
         '500':
@@ -304,6 +340,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FireflySingleEnvelopeTransaction'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -327,10 +365,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FireflySingleEnvelopeTransaction'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '422':
           $ref: '#/components/responses/ValidationError'
         '500':
@@ -342,6 +384,8 @@ paths:
       responses:
         '204':
           description: Transaction deleted
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -448,6 +492,15 @@ components:
       in: header
       name: X-Bootstrap-Key
   responses:
+    BadRequest:
+      description: Malformed request (invalid path parameter, invalid JSON, or unsupported content type)
+      content:
+        text/plain:
+          schema:
+            type: string
+        application/json:
+          schema:
+            $ref: '#/components/schemas/FireflyErrorResponse'
     Unauthorized:
       description: Authentication failed
       content:
@@ -466,6 +519,12 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/FireflyErrorResponse'
+    UnsupportedMediaType:
+      description: Unsupported media type
+      content:
+        text/plain:
+          schema:
+            type: string
     ServerError:
       description: Unexpected server error
       content:
@@ -724,6 +783,7 @@ components:
         interest_period:
           type: string
           nullable: true
+    UpdateAccountRequest:
       type: object
       properties:
         name:
