@@ -547,6 +547,109 @@ async fn creates_transaction_and_deletes_it_restoring_balance() {
 
 #[tokio::test]
 #[ignore = "requires Docker daemon"]
+async fn updates_transaction_and_adjusts_balance() {
+    let test_db = start_postgres().await;
+    let config = test_config(test_db.database_url.clone());
+    let state = build_test_state(test_db.pool.clone(), config);
+    let app = build_router(state.clone());
+
+    let user = create_user(&test_db.pool, "erin@example.com").await;
+    let principal = Principal {
+        user_id: user.id,
+        email: user.email.clone(),
+    };
+    let token = state
+        .token_service
+        .issue_token("test".to_string(), &principal, &test_db.pool)
+        .await
+        .expect("issue token")
+        .data
+        .token;
+
+    let src_id = seed_account(
+        &test_db.pool,
+        user.id,
+        "asset",
+        "Checking",
+        Decimal::new(50000, 2),
+        "USD",
+    )
+    .await;
+
+    let create_body = serde_json::json!({
+        "transaction_type": "withdrawal",
+        "description": "Original description",
+        "amount": "30.00",
+        "currency_code": "USD",
+        "source_id": src_id.to_string()
+    });
+
+    let create_req = Request::builder()
+        .uri("/api/v1/transactions")
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .method("POST")
+        .body(Body::from(
+            serde_json::to_string(&create_body).expect("json"),
+        ))
+        .expect("request");
+
+    let create_resp = app.clone().oneshot(create_req).await.expect("response");
+    assert_eq!(create_resp.status(), StatusCode::CREATED);
+
+    let create_payload: Value = serde_json::from_slice(
+        &to_bytes(create_resp.into_body(), usize::MAX)
+            .await
+            .expect("body"),
+    )
+    .expect("json body");
+    let txn_id = create_payload["data"]["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        get_account_balance(&test_db.pool, src_id).await,
+        Decimal::new(47000, 2)
+    );
+
+    let update_body = serde_json::json!({
+        "description": "Updated description",
+        "amount": "45.00",
+        "reconciled": true,
+        "notes": "Updated notes"
+    });
+
+    let update_req = Request::builder()
+        .uri(format!("/api/v1/transactions/{txn_id}"))
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .method("PUT")
+        .body(Body::from(
+            serde_json::to_string(&update_body).expect("json"),
+        ))
+        .expect("request");
+
+    let update_resp = app.oneshot(update_req).await.expect("response");
+    assert_eq!(update_resp.status(), StatusCode::OK);
+
+    let payload: Value = serde_json::from_slice(
+        &to_bytes(update_resp.into_body(), usize::MAX)
+            .await
+            .expect("body"),
+    )
+    .expect("json body");
+    let attrs = &payload["data"]["attributes"];
+    assert_eq!(attrs["description"], json!("Updated description"));
+    assert_eq!(attrs["amount"], json!("45.00"));
+    assert_eq!(attrs["reconciled"], json!(true));
+    assert_eq!(attrs["notes"], json!("Updated notes"));
+
+    // 500.00 - 45.00 = 455.00 after reversing the old 30.00 withdrawal.
+    assert_eq!(
+        get_account_balance(&test_db.pool, src_id).await,
+        Decimal::new(45500, 2)
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires Docker daemon"]
 async fn returns_401_when_bearer_token_is_missing_for_transactions() {
     let database_url =
         "postgres://postgres:postgres@localhost/utopia_test?sslmode=disable".to_string();
