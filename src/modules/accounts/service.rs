@@ -274,14 +274,54 @@ fn map_repo_error(err: &crate::core::persistence::repository::RepoError) -> Doma
         crate::core::persistence::repository::RepoError::Database(e) => {
             if let Some(pg_err) = e.as_database_error() {
                 if let Some(code) = pg_err.code() {
+                    let code_str = code.as_ref();
                     // 23505 = unique_violation (duplicate name)
-                    if code.as_ref() == "23505" {
+                    if code_str == "23505" {
                         let mut fields = HashMap::new();
                         fields.insert(
                             "name".to_string(),
                             vec!["The name has already been taken.".to_string()],
                         );
                         return DomainError::Validation(fields);
+                    }
+                    // 23503 = foreign_key_violation
+                    if code_str == "23503" {
+                        return DomainError::Validation({
+                            let mut fields = HashMap::new();
+                            fields.insert(
+                                "reference".to_string(),
+                                vec!["The referenced resource does not exist.".to_string()],
+                            );
+                            fields
+                        });
+                    }
+                    // 23514 = check_violation
+                    if code_str == "23514" {
+                        return DomainError::Validation({
+                            let mut fields = HashMap::new();
+                            fields.insert(
+                                "constraint".to_string(),
+                                vec!["The request violates a data constraint.".to_string()],
+                            );
+                            fields
+                        });
+                    }
+                    // 23502 = not_null_violation
+                    if code_str == "23502" {
+                        return DomainError::Validation({
+                            let mut fields = HashMap::new();
+                            fields.insert(
+                                "field".to_string(),
+                                vec!["A required field was not provided.".to_string()],
+                            );
+                            fields
+                        });
+                    }
+                    // 40P01 = deadlock_detected, 40001 = serialization_failure
+                    if code_str == "40P01" || code_str == "40001" {
+                        return DomainError::Conflict(
+                            "A concurrent modification was detected. Please retry.".to_string(),
+                        );
                     }
                 }
             }

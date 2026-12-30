@@ -331,6 +331,58 @@ fn validation_error(field: &str, message: &str) -> DomainError {
     DomainError::Validation(fields)
 }
 
+fn map_repo_error(err: crate::core::persistence::repository::RepoError) -> DomainError {
+    match err {
+        crate::core::persistence::repository::RepoError::Database(e) => {
+            if let Some(pg_err) = e.as_database_error() {
+                if let Some(code) = pg_err.code() {
+                    let code_str = code.as_ref();
+                    // 23503 = foreign_key_violation (source_id/destination_id references)
+                    if code_str == "23503" {
+                        return DomainError::Validation({
+                            let mut fields = HashMap::new();
+                            fields.insert(
+                                "account_id".to_string(),
+                                vec!["The referenced account does not exist.".to_string()],
+                            );
+                            fields
+                        });
+                    }
+                    // 23514 = check_violation (transaction_type check constraint)
+                    if code_str == "23514" {
+                        return DomainError::Validation({
+                            let mut fields = HashMap::new();
+                            fields.insert(
+                                "transaction_type".to_string(),
+                                vec!["The transaction type is invalid.".to_string()],
+                            );
+                            fields
+                        });
+                    }
+                    // 23502 = not_null_violation
+                    if code_str == "23502" {
+                        return DomainError::Validation({
+                            let mut fields = HashMap::new();
+                            fields.insert(
+                                "field".to_string(),
+                                vec!["A required field was not provided.".to_string()],
+                            );
+                            fields
+                        });
+                    }
+                    // 40P01 = deadlock_detected, 40001 = serialization_failure
+                    if code_str == "40P01" || code_str == "40001" {
+                        return DomainError::Conflict(
+                            "A concurrent modification was detected. Please retry.".to_string(),
+                        );
+                    }
+                }
+            }
+            DomainError::Persistence
+        }
+    }
+}
+
 /// Determine the balance impact of a transaction on its source and destination accounts.
 fn balance_impacts(
     transaction_type: &str,
@@ -746,10 +798,7 @@ impl TransactionService {
                 },
             )
             .await
-            .map_err(|e| {
-                error!(db_error = %e, "failed to create transaction record");
-                DomainError::Persistence
-            })?;
+            .map_err(map_repo_error)?;
 
         // Update account balances atomically
         let balance_updates = balance_impacts(
@@ -762,10 +811,7 @@ impl TransactionService {
             self.write_repo
                 .update_account_balances(&mut tx, &balance_updates)
                 .await
-                .map_err(|e| {
-                    error!(db_error = %e, "failed to update account balances");
-                    DomainError::Persistence
-                })?;
+                .map_err(map_repo_error)?;
         }
 
         tx.commit().await.map_err(|e| {
@@ -861,7 +907,7 @@ impl TransactionService {
                 },
             )
             .await
-            .map_err(|_| DomainError::Persistence)?;
+            .map_err(map_repo_error)?;
 
         // Reverse old balance impacts, apply new ones (only if financial fields changed)
         let financial_changed =
@@ -878,7 +924,7 @@ impl TransactionService {
                 self.write_repo
                     .update_account_balances(&mut tx, &old_impacts)
                     .await
-                    .map_err(|_| DomainError::Persistence)?;
+                    .map_err(map_repo_error)?;
             }
 
             let new_impacts = balance_impacts(new_type, new_amount, new_source, new_dest);
@@ -886,7 +932,7 @@ impl TransactionService {
                 self.write_repo
                     .update_account_balances(&mut tx, &new_impacts)
                     .await
-                    .map_err(|_| DomainError::Persistence)?;
+                    .map_err(map_repo_error)?;
             }
         }
 
@@ -929,7 +975,7 @@ impl TransactionService {
             .write_repo
             .hard_delete(&mut tx, transaction_id, principal.user_id)
             .await
-            .map_err(|_| DomainError::Persistence)?;
+            .map_err(map_repo_error)?;
 
         if deleted.is_none() {
             return Err(DomainError::NotFound);
@@ -946,7 +992,7 @@ impl TransactionService {
             self.write_repo
                 .update_account_balances(&mut tx, &balance_updates)
                 .await
-                .map_err(|_| DomainError::Persistence)?;
+                .map_err(map_repo_error)?;
         }
 
         tx.commit().await.map_err(|_| DomainError::Persistence)?;
