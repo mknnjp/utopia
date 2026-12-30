@@ -1,270 +1,216 @@
-use axum::extract::{Path, Query};
-use axum::http::StatusCode;
-use axum::response::Json;
+use laravel::http::NoContent;
 use laravel::model::{create, update};
-use serde::Deserialize;
-use serde_json::json;
+use laravel::numeric::Decimal;
+use laravel::pagination::Paginator;
+use laravel::prelude::*;
+use laravel::time::Timestamp;
+use laravel::validation::{Sometimes, invalid};
+use serde_json::{Value, json};
 
-use crate::models::Transaction;
+use crate::models::{Account, Currency, Transaction, User};
 
-#[derive(Debug, Deserialize)]
+#[laravel::query]
+#[derive(serde::Serialize)]
 pub struct ListTransactionsQuery {
-    pub page: Option<u32>,
-    pub limit: Option<u32>,
+    #[validate(min_value(1), max_value(100))]
+    pub limit: Option<u64>,
     pub source_id: Option<u64>,
     pub destination_id: Option<u64>,
 }
 
-#[derive(Debug, Deserialize)]
-pub struct CreateTransactionRequest {
+#[laravel::input]
+#[validate(authenticated)]
+pub struct StoreTransaction {
+    #[validate(required, max_length(255))]
     pub group_id: String,
+    #[validate(required, one_of(["withdrawal", "deposit", "transfer"]))]
     pub transaction_type: String,
+    #[validate(required)]
     pub description: String,
-    pub amount: String,
+    #[validate(required)]
+    pub amount: Decimal,
+    #[validate(required, max_length(3), exists(Currency::code))]
     pub currency_code: String,
-    pub date: Option<String>,
+    pub date: Option<Timestamp>,
     pub source_id: Option<u64>,
     pub destination_id: Option<u64>,
     pub category_name: Option<String>,
     pub notes: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
-pub struct UpdateTransactionRequest {
-    pub description: Option<String>,
-    pub amount: Option<String>,
-    pub currency_code: Option<String>,
-    pub date: Option<String>,
-    pub source_id: Option<u64>,
-    pub destination_id: Option<u64>,
-    pub category_name: Option<String>,
-    pub notes: Option<String>,
-    pub reconciled: Option<bool>,
+#[laravel::input]
+#[validate(authenticated)]
+pub struct UpdateTransaction {
+    pub description: Sometimes<String>,
+    pub amount: Sometimes<Decimal>,
+    #[validate(max_length(3), exists(Currency::code))]
+    pub currency_code: Sometimes<String>,
+    pub date: Sometimes<Timestamp>,
+    pub source_id: Sometimes<Option<u64>>,
+    pub destination_id: Sometimes<Option<u64>>,
+    pub category_name: Sometimes<Option<String>>,
+    pub notes: Sometimes<Option<String>>,
+    pub reconciled: Sometimes<bool>,
 }
 
-pub async fn list_transactions(
-    Query(query): Query<ListTransactionsQuery>,
-) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let _page = query.page.unwrap_or(1);
-    let _limit = query.limit.unwrap_or(25).min(100);
+pub async fn index(
+    Authenticated(user): Authenticated<User>,
+    Query(filters): Query<ListTransactionsQuery>,
+) -> laravel::Result<Json<Paginator<Transaction>>> {
+    let transactions = Transaction::query()
+        .filter(Transaction::user_id.eq(user.id))
+        .filter(Transaction::source_id.eq_if_some(filters.source_id))
+        .filter(Transaction::destination_id.eq_if_some(filters.destination_id))
+        .order_by(Transaction::id.desc())
+        .paginate(filters.limit.unwrap_or(25))
+        .await?
+        .appends(&filters);
 
-    let transactions = Transaction::query().get().await.map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": e.to_string() })),
-        )
-    })?;
-
-    let data: Vec<serde_json::Value> = transactions
-        .iter()
-        .map(|tx| {
-            json!({
-                "id": tx.id,
-                "user_id": tx.user_id,
-                "group_id": tx.group_id,
-                "transaction_type": tx.transaction_type,
-                "description": tx.description,
-                "amount": tx.amount,
-                "currency_code": tx.currency_code,
-                "date": tx.date,
-                "source_id": tx.source_id,
-                "destination_id": tx.destination_id,
-                "category_name": tx.category_name,
-                "notes": tx.notes,
-                "reconciled": tx.reconciled,
-                "created_at": tx.created_at,
-                "updated_at": tx.updated_at,
-            })
-        })
-        .collect();
-
-    Ok(Json(json!({
-        "data": data,
-        "current_page": _page,
-        "per_page": _limit,
-    })))
+    Ok(Json(transactions))
 }
 
-pub async fn get_transaction(
-    Path(id): Path<u64>,
-) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let tx = Transaction::find(id)
-        .await
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({ "error": e.to_string() })),
-            )
-        })?
-        .ok_or_else(|| {
-            (
-                StatusCode::NOT_FOUND,
-                Json(json!({ "error": "Transaction not found" })),
-            )
-        })?;
+pub async fn show(
+    Authenticated(user): Authenticated<User>,
+    Params(id): Params<u64>,
+) -> laravel::Result<Json<Value>> {
+    let transaction = Transaction::query()
+        .filter(Transaction::user_id.eq(user.id) & Transaction::id.eq(id))
+        .first()
+        .await?
+        .or_abort(404)?;
 
-    Ok(Json(json!({
-        "data": {
-            "id": tx.id,
-            "user_id": tx.user_id,
-            "group_id": tx.group_id,
-            "transaction_type": tx.transaction_type,
-            "description": tx.description,
-            "amount": tx.amount,
-            "currency_code": tx.currency_code,
-            "date": tx.date,
-            "source_id": tx.source_id,
-            "destination_id": tx.destination_id,
-            "category_name": tx.category_name,
-            "notes": tx.notes,
-            "reconciled": tx.reconciled,
-            "created_at": tx.created_at,
-            "updated_at": tx.updated_at,
+    Ok(Json(json!({ "data": transaction })))
+}
+
+pub async fn store(
+    Authenticated(user): Authenticated<User>,
+    Valid(input): Valid<StoreTransaction>,
+) -> laravel::Result<Json<Value>> {
+    if let Some(id) = input.source_id {
+        let owned = Account::query()
+            .filter(Account::user_id.eq(user.id) & Account::id.eq(id))
+            .first()
+            .await?;
+        if owned.is_none() {
+            invalid!(source_id => "No account exists with this ID.");
         }
-    })))
-}
+    }
 
-pub async fn create_transaction(
-    Json(req): Json<CreateTransactionRequest>,
-) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    if let Some(id) = input.destination_id {
+        let owned = Account::query()
+            .filter(Account::user_id.eq(user.id) & Account::id.eq(id))
+            .first()
+            .await?;
+        if owned.is_none() {
+            invalid!(destination_id => "No account exists with this ID.");
+        }
+    }
+
     let transaction = create!(Transaction {
-        user_id: 1,
-        group_id: req.group_id,
-        transaction_type: req.transaction_type,
-        description: req.description,
-        amount: req.amount,
-        currency_code: req.currency_code,
-        date: laravel::now(),
+        user_id: user.id,
+        group_id: input.group_id.clone(),
+        transaction_type: input.transaction_type.clone(),
+        description: input.description.clone(),
+        amount: input.amount,
+        currency_code: input.currency_code.clone(),
+        date: input.date.unwrap_or_else(Timestamp::now),
+        source_id: input.source_id,
+        destination_id: input.destination_id,
+        category_name: input.category_name.clone(),
+        notes: input.notes.clone(),
         reconciled: false,
     })
-    .await
-    .map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": e.to_string() })),
-        )
-    })?;
+    .await?;
 
-    Ok(Json(json!({
-        "data": {
-            "id": transaction.id,
-            "user_id": transaction.user_id,
-            "group_id": transaction.group_id,
-            "transaction_type": transaction.transaction_type,
-            "description": transaction.description,
-            "amount": transaction.amount,
-            "currency_code": transaction.currency_code,
-            "date": transaction.date,
-            "source_id": transaction.source_id,
-            "destination_id": transaction.destination_id,
-            "category_name": transaction.category_name,
-            "notes": transaction.notes,
-            "reconciled": transaction.reconciled,
-            "created_at": transaction.created_at,
-            "updated_at": transaction.updated_at,
-        }
-    })))
+    Ok(Json(json!({ "data": transaction })))
 }
 
-pub async fn update_transaction(
-    Path(id): Path<u64>,
-    Json(req): Json<UpdateTransactionRequest>,
-) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let mut tx = Transaction::find(id)
-        .await
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({ "error": e.to_string() })),
-            )
-        })?
-        .ok_or_else(|| {
-            (
-                StatusCode::NOT_FOUND,
-                Json(json!({ "error": "Transaction not found" })),
-            )
-        })?;
+pub async fn update(
+    Authenticated(user): Authenticated<User>,
+    Params(id): Params<u64>,
+    Valid(input): Valid<UpdateTransaction>,
+) -> laravel::Result<Json<Value>> {
+    let mut transaction = Transaction::query()
+        .filter(Transaction::user_id.eq(user.id) & Transaction::id.eq(id))
+        .first()
+        .await?
+        .or_abort(404)?;
 
-    if let Some(description) = req.description {
-        tx.description = description;
+    if let Some(description) = input.description.present() {
+        transaction.description = description.clone();
     }
-    if let Some(amount) = req.amount {
-        tx.amount = amount;
+    if let Some(amount) = input.amount.present() {
+        transaction.amount = amount.clone();
     }
-    if let Some(currency_code) = req.currency_code {
-        tx.currency_code = currency_code;
+    if let Some(currency_code) = input.currency_code.present() {
+        transaction.currency_code = currency_code.clone();
     }
-    if let Some(reconciled) = req.reconciled {
-        tx.reconciled = reconciled;
+    if let Some(date) = input.date.present() {
+        transaction.date = *date;
     }
-    if let Some(category_name) = req.category_name {
-        tx.category_name = Some(category_name);
+    if let Some(source_id) = input.source_id.present() {
+        if let Some(source_id) = source_id {
+            let owned = Account::query()
+                .filter(Account::user_id.eq(user.id) & Account::id.eq(*source_id))
+                .first()
+                .await?;
+            if owned.is_none() {
+                invalid!(source_id => "No account exists with this ID.");
+            }
+        }
+
+        transaction.source_id = *source_id;
     }
-    if let Some(notes) = req.notes {
-        tx.notes = Some(notes);
+    if let Some(destination_id) = input.destination_id.present() {
+        if let Some(destination_id) = destination_id {
+            let owned = Account::query()
+                .filter(Account::user_id.eq(user.id) & Account::id.eq(*destination_id))
+                .first()
+                .await?;
+            if owned.is_none() {
+                invalid!(destination_id => "No account exists with this ID.");
+            }
+        }
+
+        transaction.destination_id = *destination_id;
+    }
+    if let Some(category_name) = input.category_name.present() {
+        transaction.category_name = category_name.clone();
+    }
+    if let Some(notes) = input.notes.present() {
+        transaction.notes = notes.clone();
+    }
+    if let Some(reconciled) = input.reconciled.present() {
+        transaction.reconciled = *reconciled;
     }
 
-    update!(tx {
-        description: tx.description.clone(),
-        amount: tx.amount.clone(),
-        currency_code: tx.currency_code.clone(),
-        reconciled: tx.reconciled,
-        category_name: tx.category_name.clone(),
-        notes: tx.notes.clone(),
+    update!(transaction {
+        description: transaction.description.clone(),
+        amount: transaction.amount.clone(),
+        currency_code: transaction.currency_code.clone(),
+        date: transaction.date,
+        source_id: transaction.source_id,
+        destination_id: transaction.destination_id,
+        category_name: transaction.category_name.clone(),
+        notes: transaction.notes.clone(),
+        reconciled: transaction.reconciled,
     })
-    .await
-    .map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": e.to_string() })),
-        )
-    })?;
+    .await?;
 
-    Ok(Json(json!({
-        "data": {
-            "id": tx.id,
-            "user_id": tx.user_id,
-            "group_id": tx.group_id,
-            "transaction_type": tx.transaction_type,
-            "description": tx.description,
-            "amount": tx.amount,
-            "currency_code": tx.currency_code,
-            "date": tx.date,
-            "source_id": tx.source_id,
-            "destination_id": tx.destination_id,
-            "category_name": tx.category_name,
-            "notes": tx.notes,
-            "reconciled": tx.reconciled,
-            "created_at": tx.created_at,
-            "updated_at": tx.updated_at,
-        }
-    })))
+    Ok(Json(json!({ "data": transaction })))
 }
 
-pub async fn delete_transaction(
-    Path(id): Path<u64>,
-) -> Result<StatusCode, (StatusCode, Json<serde_json::Value>)> {
-    let tx = Transaction::find(id)
-        .await
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({ "error": e.to_string() })),
-            )
-        })?
-        .ok_or_else(|| {
-            (
-                StatusCode::NOT_FOUND,
-                Json(json!({ "error": "Transaction not found" })),
-            )
-        })?;
+pub async fn destroy(
+    Authenticated(user): Authenticated<User>,
+    Params(id): Params<u64>,
+) -> laravel::Result<NoContent> {
+    let transaction = Transaction::query()
+        .filter(Transaction::user_id.eq(user.id) & Transaction::id.eq(id))
+        .first()
+        .await?
+        .or_abort(404)?;
 
-    tx.delete().await.map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": e.to_string() })),
-        )
-    })?;
+    transaction.delete().await?;
 
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }

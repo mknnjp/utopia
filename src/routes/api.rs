@@ -1,45 +1,39 @@
+use laravel::auth::Authenticate;
+use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
-use crate::http::handlers::accounts::{
-    create_account, delete_account, get_account, list_accounts, list_account_transactions,
-    update_account,
-};
-use crate::http::handlers::metadata::{get_about, get_about_user, list_currencies};
-use crate::http::handlers::tokens::{bootstrap_issue_token, issue_token, revoke_token};
-use crate::http::handlers::transactions::{
-    create_transaction, delete_transaction, get_transaction, list_transactions,
-    update_transaction,
-};
+use crate::http::handlers::{accounts, metadata, tokens, transactions};
 
 pub fn routes(route: &mut Router) {
-    // Accounts
-    route.get("/api/v1/accounts", list_accounts);
-    route.post("/api/v1/accounts", create_account);
-    route.get("/api/v1/accounts/{id}", get_account);
-    route.put("/api/v1/accounts/{id}", update_account);
-    route.delete("/api/v1/accounts/{id}", delete_account);
-    route.get(
-        "/api/v1/accounts/{id}/transactions",
-        list_account_transactions,
-    );
+    // Bootstrap stays public: it exchanges the deployment's bootstrap key
+    // (x-bootstrap-key header) for the very first API token.
+    route
+        .post("/api/v1/bootstrap/tokens", tokens::bootstrap_store)
+        .middleware(Throttle::per_minute(5).bucket("bootstrap"));
 
-    // Transactions
-    route.get("/api/v1/transactions", list_transactions);
-    route.post("/api/v1/transactions", create_transaction);
-    route.get("/api/v1/transactions/{id}", get_transaction);
-    route.put("/api/v1/transactions/{id}", update_transaction);
-    route.delete("/api/v1/transactions/{id}", delete_transaction);
+    route.middleware(Authenticate).group(|route| {
+        // Accounts
+        route.get("/api/v1/accounts", accounts::index);
+        route.post("/api/v1/accounts", accounts::store);
+        route.get("/api/v1/accounts/{id}", accounts::show);
+        route.put("/api/v1/accounts/{id}", accounts::update);
+        route.delete("/api/v1/accounts/{id}", accounts::destroy);
+        route.get("/api/v1/accounts/{id}/transactions", accounts::transactions);
 
-    // Personal Access Tokens
-    route.post("/api/v1/tokens", issue_token);
-    route.delete("/api/v1/tokens/{id}", revoke_token);
-    route.post(
-        "/api/v1/bootstrap/tokens",
-        bootstrap_issue_token,
-    );
+        // Transactions
+        route.get("/api/v1/transactions", transactions::index);
+        route.post("/api/v1/transactions", transactions::store);
+        route.get("/api/v1/transactions/{id}", transactions::show);
+        route.put("/api/v1/transactions/{id}", transactions::update);
+        route.delete("/api/v1/transactions/{id}", transactions::destroy);
 
-    // Metadata
-    route.get("/api/v1/currencies", list_currencies);
-    route.get("/api/v1/about", get_about);
-    route.get("/api/v1/about/user", get_about_user);
+        // Personal access tokens
+        route.post("/api/v1/tokens", tokens::store);
+        route.delete("/api/v1/tokens/{id}", tokens::destroy);
+
+        // Metadata
+        route.get("/api/v1/currencies", metadata::currencies);
+        route.get("/api/v1/about", metadata::about);
+        route.get("/api/v1/about/user", metadata::about_user);
+    });
 }

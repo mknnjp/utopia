@@ -1,39 +1,15 @@
-use axum::http::StatusCode;
-use axum::response::Json;
-use serde_json::json;
+use laravel::prelude::*;
+use serde_json::{Value, json};
 
-pub async fn list_currencies() -> Json<serde_json::Value> {
-    Json(json!({
-        "data": [
-            {
-                "code": "JPY",
-                "name": "Japanese Yen",
-                "symbol": "¥",
-                "decimal_places": 0,
-            },
-            {
-                "code": "USD",
-                "name": "US Dollar",
-                "symbol": "$",
-                "decimal_places": 2,
-            },
-            {
-                "code": "EUR",
-                "name": "Euro",
-                "symbol": "€",
-                "decimal_places": 2,
-            },
-            {
-                "code": "GBP",
-                "name": "British Pound",
-                "symbol": "£",
-                "decimal_places": 2,
-            },
-        ]
-    }))
+use crate::models::{Currency, User};
+
+pub async fn currencies() -> laravel::Result<Json<Value>> {
+    let currencies = Currency::query().order_by(Currency::code).get().await?;
+
+    Ok(Json(json!({ "data": currencies })))
 }
 
-pub async fn get_about() -> Json<serde_json::Value> {
+pub async fn about() -> Json<Value> {
     Json(json!({
         "name": "Utopia",
         "version": "0.1.0",
@@ -41,12 +17,12 @@ pub async fn get_about() -> Json<serde_json::Value> {
     }))
 }
 
-pub async fn get_about_user() -> Json<serde_json::Value> {
+pub async fn about_user(Authenticated(user): Authenticated<User>) -> Json<Value> {
     Json(json!({
         "data": {
-            "id": "1",
-            "name": "User",
-            "email": "user@example.com",
+            "id": user.id,
+            "name": user.name,
+            "email": user.email,
         }
     }))
 }

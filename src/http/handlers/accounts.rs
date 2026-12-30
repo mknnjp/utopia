@@ -1,34 +1,48 @@
-use axum::extract::{Path, Query};
-use axum::http::StatusCode;
-use axum::response::Json;
+use laravel::http::NoContent;
 use laravel::model::{create, update};
-use serde::Deserialize;
-use serde_json::json;
+use laravel::numeric::Decimal;
+use laravel::pagination::Paginator;
+use laravel::prelude::*;
+use laravel::time::Timestamp;
+use laravel::validation::Sometimes;
+use serde_json::{Value, json};
 
-use crate::models::Account;
+use crate::models::{Account, Currency, Transaction, User};
 
-#[derive(Debug, Deserialize)]
+#[laravel::query]
+#[derive(serde::Serialize)]
 pub struct ListAccountsQuery {
-    pub page: Option<u32>,
-    pub limit: Option<u32>,
+
+    #[validate(min_value(1), max_value(100))]
+    pub limit: Option<u64>,
     pub account_type: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
-pub struct CreateAccountRequest {
+#[laravel::query]
+#[derive(serde::Serialize)]
+pub struct ListAccountTransactionsQuery {
+    #[validate(min_value(1), max_value(100))]
+    pub limit: Option<u64>,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct StoreAccount {
+    #[validate(required, max_length(255))]
     pub name: String,
-    #[serde(rename = "type")]
+    #[validate(required, max_length(255))]
     pub account_type: String,
-    pub currency_code: Option<String>,
+    #[validate(required, max_length(3), exists(Currency::code))]
+    pub currency_code: String,
+    pub opening_balance: Option<Decimal>,
+    pub opening_balance_date: Option<Timestamp>,
+    pub virtual_balance: Option<Decimal>,
     pub active: Option<bool>,
     pub include_net_worth: Option<bool>,
     pub account_role: Option<String>,
     pub iban: Option<String>,
     pub bic: Option<String>,
     pub account_number: Option<String>,
-    pub opening_balance: Option<String>,
-    pub opening_balance_date: Option<String>,
-    pub virtual_balance: Option<String>,
     pub notes: Option<String>,
     pub liability_type: Option<String>,
     pub liability_direction: Option<String>,
@@ -36,239 +50,210 @@ pub struct CreateAccountRequest {
     pub interest_period: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
-pub struct UpdateAccountRequest {
-    pub name: Option<String>,
-    #[serde(rename = "type")]
-    pub account_type: Option<String>,
-    pub currency_code: Option<String>,
-    pub active: Option<bool>,
-    pub include_net_worth: Option<bool>,
-    pub account_role: Option<Option<String>>,
-    pub iban: Option<Option<String>>,
-    pub bic: Option<Option<String>>,
-    pub account_number: Option<Option<String>>,
-    pub opening_balance: Option<Option<String>>,
-    pub opening_balance_date: Option<Option<String>>,
-    pub virtual_balance: Option<String>,
-    pub notes: Option<Option<String>>,
-    pub liability_type: Option<Option<String>>,
-    pub liability_direction: Option<Option<String>>,
-    pub interest: Option<Option<String>>,
-    pub interest_period: Option<Option<String>>,
+#[laravel::input]
+#[validate(authenticated)]
+pub struct UpdateAccount {
+    #[validate(max_length(255))]
+    pub name: Sometimes<String>,
+    #[validate(max_length(255))]
+    pub account_type: Sometimes<String>,
+    #[validate(max_length(3), exists(Currency::code))]
+    pub currency_code: Sometimes<String>,
+    pub opening_balance: Sometimes<Decimal>,
+    pub opening_balance_date: Sometimes<Option<Timestamp>>,
+    pub virtual_balance: Sometimes<Decimal>,
+    pub active: Sometimes<bool>,
+    pub include_net_worth: Sometimes<bool>,
+    pub account_role: Sometimes<Option<String>>,
+    pub iban: Sometimes<Option<String>>,
+    pub bic: Sometimes<Option<String>>,
+    pub account_number: Sometimes<Option<String>>,
+    pub notes: Sometimes<Option<String>>,
+    pub liability_type: Sometimes<Option<String>>,
+    pub liability_direction: Sometimes<Option<String>>,
+    pub interest: Sometimes<Option<String>>,
+    pub interest_period: Sometimes<Option<String>>,
 }
 
-pub async fn list_accounts(
-    Query(query): Query<ListAccountsQuery>,
-) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let _page = query.page.unwrap_or(1);
-    let _limit = query.limit.unwrap_or(25).min(100);
-    let _account_type = query.account_type;
+pub async fn index(
+    Authenticated(user): Authenticated<User>,
+    Query(filters): Query<ListAccountsQuery>,
+) -> laravel::Result<Json<Paginator<Account>>> {
+    let accounts = Account::query()
+        .filter(Account::user_id.eq(user.id))
+        .filter(Account::account_type.eq_if_some(filters.account_type.clone()))
+        .order_by(Account::id.desc())
+        .paginate(filters.limit.unwrap_or(25))
+        .await?
+        .appends(&filters);
 
-    let accounts = Account::query().get().await.map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": e.to_string() })),
-        )
-    })?;
-
-    let data: Vec<serde_json::Value> = accounts
-        .iter()
-        .map(|a| {
-            json!({
-                "id": a.id,
-                "account_type": a.account_type,
-                "name": a.name,
-                "current_balance": a.current_balance,
-                "currency_code": a.currency_code,
-                "active": a.active,
-                "created_at": a.created_at,
-                "updated_at": a.updated_at,
-            })
-        })
-        .collect();
-
-    Ok(Json(json!({
-        "data": data,
-        "current_page": _page,
-        "per_page": _limit,
-    })))
+    Ok(Json(accounts))
 }
 
-pub async fn get_account(
-    Path(id): Path<u64>,
-) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let account = Account::find(id)
-        .await
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({ "error": e.to_string() })),
-            )
-        })?
-        .ok_or_else(|| {
-            (
-                StatusCode::NOT_FOUND,
-                Json(json!({ "error": "Account not found" })),
-            )
-        })?;
+pub async fn show(Authenticated(user): Authenticated<User>, Params(id): Params<u64>) -> laravel::Result<Json<Value>> {
+    let account = Account::query()
+        .filter(Account::user_id.eq(user.id) & Account::id.eq(id))
+        .first()
+        .await?
+        .or_abort(404)?;
 
-    Ok(Json(json!({
-        "data": {
-            "id": account.id,
-            "account_type": account.account_type,
-            "name": account.name,
-            "current_balance": account.current_balance,
-            "currency_code": account.currency_code,
-            "active": account.active,
-            "created_at": account.created_at,
-            "updated_at": account.updated_at,
-        }
-    })))
+    Ok(Json(json!({ "data": account })))
 }
 
-pub async fn create_account(
-    Json(req): Json<CreateAccountRequest>,
-) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let opening_balance = req.opening_balance.as_deref().unwrap_or("0").to_string();
-    let currency_code = req.currency_code.as_deref().unwrap_or("JPY").to_string();
-    let virtual_balance = req.virtual_balance.as_deref().unwrap_or("0").to_string();
+pub async fn store(
+    Authenticated(user): Authenticated<User>,
+    Valid(input): Valid<StoreAccount>,
+) -> laravel::Result<Json<Value>> {
+    let opening_balance = input.opening_balance.unwrap_or_default();
 
     let account = create!(Account {
-        user_id: 1,
-        account_type: req.account_type,
-        name: req.name,
+        user_id: user.id,
+        name: input.name.clone(),
+        account_type: input.account_type.clone(),
+        currency_code: input.currency_code.clone(),
         current_balance: opening_balance.clone(),
-        currency_code,
-        active: req.active.unwrap_or(true),
-        include_net_worth: req.include_net_worth.unwrap_or(true),
-        initial_balance: opening_balance,
-        virtual_balance,
+        initial_balance: opening_balance.clone(),
+        opening_balance_date: input.opening_balance_date,
+        virtual_balance: input.virtual_balance.unwrap_or_default(),
+        active: input.active.unwrap_or(true),
+        include_net_worth: input.include_net_worth.unwrap_or(true),
+        account_role: input.account_role.clone(),
+        iban: input.iban.clone(),
+        bic: input.bic.clone(),
+        account_number: input.account_number.clone(),
+        notes: input.notes.clone(),
+        liability_type: input.liability_type.clone(),
+        liability_direction: input.liability_direction.clone(),
+        interest: input.interest.clone(),
+        interest_period: input.interest_period.clone(),
     })
-    .await
-    .map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": e.to_string() })),
-        )
-    })?;
+    .await?;
 
-    Ok(Json(json!({
-        "data": {
-            "id": account.id,
-            "account_type": account.account_type,
-            "name": account.name,
-            "current_balance": account.current_balance,
-            "currency_code": account.currency_code,
-            "active": account.active,
-            "created_at": account.created_at,
-            "updated_at": account.updated_at,
-        }
-    })))
+    Ok(Json(json!({ "data": account })))
 }
 
-pub async fn update_account(
-    Path(id): Path<u64>,
-    Json(req): Json<UpdateAccountRequest>,
-) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let mut account = Account::find(id)
-        .await
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({ "error": e.to_string() })),
-            )
-        })?
-        .ok_or_else(|| {
-            (
-                StatusCode::NOT_FOUND,
-                Json(json!({ "error": "Account not found" })),
-            )
-        })?;
+pub async fn update(
+    Authenticated(user): Authenticated<User>,
+    Params(id): Params<u64>,
+    Valid(input): Valid<UpdateAccount>,
+) -> laravel::Result<Json<Value>> {
+    let mut account = Account::query()
+        .filter(Account::user_id.eq(user.id) & Account::id.eq(id))
+        .first()
+        .await?
+        .or_abort(404)?;
 
-    if let Some(name) = req.name {
-        account.name = name;
+    if let Some(name) = input.name.present() {
+        account.name = name.clone();
     }
-    if let Some(account_type) = req.account_type {
-        account.account_type = account_type;
+    if let Some(account_type) = input.account_type.present() {
+        account.account_type = account_type.clone();
     }
-    if let Some(currency_code) = req.currency_code {
-        account.currency_code = currency_code;
+    if let Some(currency_code) = input.currency_code.present() {
+        account.currency_code = currency_code.clone();
     }
-    if let Some(active) = req.active {
-        account.active = active;
+    if let Some(opening_balance) = input.opening_balance.present() {
+        account.initial_balance = opening_balance.clone();
     }
-    if let Some(include_net_worth) = req.include_net_worth {
-        account.include_net_worth = include_net_worth;
+    if let Some(opening_balance_date) = input.opening_balance_date.present() {
+        account.opening_balance_date = *opening_balance_date;
     }
-    if let Some(virtual_balance) = req.virtual_balance {
-        account.virtual_balance = virtual_balance;
+
+
+    if let Some(virtual_balance) = input.virtual_balance.present() {
+        account.virtual_balance = virtual_balance.clone();
+    }
+    if let Some(active) = input.active.present() {
+        account.active = *active;
+    }
+    if let Some(include_net_worth) = input.include_net_worth.present() {
+        account.include_net_worth = *include_net_worth;
+    }
+    if let Some(account_role) = input.account_role.present() {
+        account.account_role = account_role.clone();
+    }
+    if let Some(iban) = input.iban.present() {
+        account.iban = iban.clone();
+    }
+    if let Some(bic) = input.bic.present() {
+        account.bic = bic.clone();
+    }
+    if let Some(account_number) = input.account_number.present() {
+        account.account_number = account_number.clone();
+    }
+    if let Some(notes) = input.notes.present() {
+        account.notes = notes.clone();
+    }
+    if let Some(liability_type) = input.liability_type.present() {
+        account.liability_type = liability_type.clone();
+    }
+    if let Some(liability_direction) = input.liability_direction.present() {
+        account.liability_direction = liability_direction.clone();
+    }
+    if let Some(interest) = input.interest.present() {
+        account.interest = interest.clone();
+    }
+    if let Some(interest_period) = input.interest_period.present() {
+        account.interest_period = interest_period.clone();
     }
 
     update!(account {
         name: account.name.clone(),
         account_type: account.account_type.clone(),
         currency_code: account.currency_code.clone(),
+        initial_balance: account.initial_balance.clone(),
+        opening_balance_date: account.opening_balance_date,
+        virtual_balance: account.virtual_balance.clone(),
         active: account.active,
         include_net_worth: account.include_net_worth,
-        virtual_balance: account.virtual_balance.clone(),
+        account_role: account.account_role.clone(),
+        iban: account.iban.clone(),
+        bic: account.bic.clone(),
+        account_number: account.account_number.clone(),
+        notes: account.notes.clone(),
+        liability_type: account.liability_type.clone(),
+        liability_direction: account.liability_direction.clone(),
+        interest: account.interest.clone(),
+        interest_period: account.interest_period.clone(),
     })
-    .await
-    .map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": e.to_string() })),
-        )
-    })?;
+    .await?;
 
-    Ok(Json(json!({
-        "data": {
-            "id": account.id,
-            "account_type": account.account_type,
-            "name": account.name,
-            "current_balance": account.current_balance,
-            "currency_code": account.currency_code,
-            "active": account.active,
-            "created_at": account.created_at,
-            "updated_at": account.updated_at,
-        }
-    })))
+    Ok(Json(json!({ "data": account })))
 }
 
-pub async fn delete_account(
-    Path(id): Path<u64>,
-) -> Result<StatusCode, (StatusCode, Json<serde_json::Value>)> {
-    let account = Account::find(id)
-        .await
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({ "error": e.to_string() })),
-            )
-        })?
-        .ok_or_else(|| {
-            (
-                StatusCode::NOT_FOUND,
-                Json(json!({ "error": "Account not found" })),
-            )
-        })?;
+pub async fn destroy(Authenticated(user): Authenticated<User>, Params(id): Params<u64>) -> laravel::Result<NoContent> {
+    let account = Account::query()
+        .filter(Account::user_id.eq(user.id) & Account::id.eq(id))
+        .first()
+        .await?
+        .or_abort(404)?;
 
-    account.delete().await.map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": e.to_string() })),
-        )
-    })?;
+    account.delete().await?;
 
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
-pub async fn list_account_transactions(
-    Path(account_id): Path<u64>,
-) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let _account_id = account_id;
+pub async fn transactions(
+    Authenticated(user): Authenticated<User>,
+    Params(id): Params<u64>,
+    Query(filters): Query<ListAccountTransactionsQuery>,
+) -> laravel::Result<Json<Paginator<Transaction>>> {
+    let account = Account::query()
+        .filter(Account::user_id.eq(user.id) & Account::id.eq(id))
+        .first()
+        .await?
+        .or_abort(404)?;
 
-    Ok(Json(json!({
-        "data": []
-    })))
+    let transactions = Transaction::query()
+        .filter(
+            Transaction::user_id.eq(user.id)
+                & (Transaction::source_id.eq(account.id) | Transaction::destination_id.eq(account.id)),
+        )
+        .order_by(Transaction::date.desc())
+        .order_by(Transaction::id.desc())
+        .paginate(filters.limit.unwrap_or(25))
+        .await?
+        .appends(&filters);
+
+    Ok(Json(transactions))
 }

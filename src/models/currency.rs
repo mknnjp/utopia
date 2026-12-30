@@ -16,7 +16,7 @@ pub struct Currency {
 pub struct CurrencyFactory;
 
 impl CurrencyFactory {
-    fn definition(fake: &mut laravel::model::Faker) -> impl laravel::model::IntoCreate<Currency> {
+    fn definition(_fake: &mut laravel::model::Faker) -> impl laravel::model::IntoCreate<Currency> {
         create!(Currency {
             code: "JPY".to_string(),
             name: "Japanese Yen".to_string(),

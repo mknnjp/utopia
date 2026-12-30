@@ -24,6 +24,9 @@ pub fn configure() -> ApplicationBuilder {
             ("SESSION_DRIVER", "memory"),
             ("SMS_SENDER", "log"),
             ("WORKFLOW_STORE", "memory"),
+            ("BOOTSTRAP_KEY", "test-bootstrap-key-2026"),
+            ("BOOTSTRAP_USER_EMAIL", "bootstrap@example.com"),
         ])
         .refresh_database()
+        .seed_once(crate::seeders::currencies)
 }

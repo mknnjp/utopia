@@ -4,7 +4,11 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("accounts", |table| {
             table.id();
-            table.big_integer("user_id");
+            table
+                .foreign_id("user_id")
+                .index()
+                .constrained()
+                .cascade_on_delete();
             table.string("account_type");
             table.string("name");
             table.decimal("current_balance", 20, 8);
@@ -17,6 +21,9 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
             table.boolean("include_net_worth").default(true);
             table.integer("order").nullable();
             table.string("account_role").nullable();
+            table.string("iban").nullable();
+            table.string("bic").nullable();
+            table.string("account_number").nullable();
             table.string("liability_type").nullable();
             table.string("liability_direction").nullable();
             table.string("interest").nullable();
@@ -27,7 +34,6 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
             table.timestamp("deleted_at").nullable();
             table.timestamps();
 
-            table.index("user_id");
             table.index("account_type");
             table.index("currency_code");
         })
