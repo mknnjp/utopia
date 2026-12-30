@@ -842,6 +842,25 @@ impl TransactionService {
             .map_err(|_| DomainError::Persistence)?
             .ok_or(DomainError::NotFound)?;
 
+        // Check if there's at least one field to update
+        let has_updates = req.description.is_some()
+            || req.amount.is_some()
+            || req.date.is_some()
+            || req.transaction_type.is_some()
+            || req.currency_code.is_some()
+            || req.source_id.is_some()
+            || req.destination_id.is_some()
+            || req.category_name.is_some()
+            || req.notes.is_some()
+            || req.reconciled.is_some();
+
+        if !has_updates {
+            return Err(validation_error(
+                "body",
+                "At least one field must be provided for update.",
+            ));
+        }
+
         // Validate type if provided
         if let Some(ref t) = req.transaction_type {
             validate_transaction_type(t)?;
