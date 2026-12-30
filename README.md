@@ -1,96 +1,38 @@
-# Utopia
+<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
 
-Lightweight, self-hostable personal finance API with partial
-compatibility with Firefly-III.
+## About Laravel
 
-<p align="center">
-  <img src="./docs/images/logo.png" alt="logo" width="600">
-</p>
+Laravel for Rust is a full-stack web framework built for ambitious applications. We believe building software should be a productive, rewarding experience from day one. Laravel gives you everything you need out of the box by handling the foundational pieces of modern web development, such as:
 
-## Overview
+- [Simple, fast routing engine](https://laravel.com/rust/docs/routing).
+- Modern frontends in React or Vue with [Inertia](https://laravel.com/rust/docs/inertia).
+- Expressive [request validation](https://laravel.com/rust/docs/validation).
+- Multiple back-ends for [session](https://laravel.com/rust/docs/session) and [cache](https://laravel.com/rust/docs/cache) storage.
+- Expressive, intuitive [database ORM](https://laravel.com/rust/docs/models).
+- Database agnostic [schema migrations](https://laravel.com/rust/docs/migrations).
+- [Robust background job processing](https://laravel.com/rust/docs/queues).
+- [Concurrent task management](https://laravel.com/rust/docs/tasks).
+- [Durable, fault-tolerant workflows](https://laravel.com/rust/docs/workflows).
+- [Real-time event broadcasting](https://laravel.com/rust/docs/broadcasting).
 
-Utopia implements a subset of the Firefly-III API surface to provide accounts,
-token management, transaction journals, and Prometheus metrics. This repository
-contains the server implementation, database migrations, and supporting
-infrastructure for local development and observability.
+Laravel is accessible, powerful, and provides tools required for large, robust applications.
 
-## Supported API (high level)
+## Learning Laravel
 
-- Accounts API
-- Token issuance and management (personal access tokens)
-- Bootstrap token issuance (initial provisioning)
-- Transactions / journals
-- Metadata API (currencies, system info, user profile)
-- Prometheus `/metrics` endpoint
+Laravel for Rust has extensive and thorough [documentation](https://laravel.com/rust/docs), making it a breeze to get started with the framework. If you're new to Laravel for Rust, start with the [installation guide](https://laravel.com/rust/docs/installation).
 
-See the full API contract in [openapi.yaml](openapi.yaml).
+## Contributing
 
-## Quick start
+We welcome bug reports and feature ideas as [issues](https://github.com/laravel/rust/issues). This repository doesn't accept pull requests from outside contributors. Instead, once the Laravel team approves an issue, an agent makes the change and opens the pull request. To learn what makes a good issue and what happens after you open one, check out the [contribution guide](CONTRIBUTING.md).
 
-Prerequisites: Docker Engine and Docker Compose (or a Rust toolchain for local
-builds).
+## Code of Conduct
 
-Start with Docker Compose:
+In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
 
-```bash
-cp .env.example .env
-docker compose -f docker/docker-compose.yml up --build
-```
+## Security Vulnerabilities
 
-Run locally (development):
-
-```bash
-cp .env.example .env
-# adjust DATABASE_URL as needed
-cargo build
-cargo run
-```
-
-Verify the service (examples):
-
-```bash
-# Check metrics endpoint
-curl -fsS http://localhost:3000/metrics | head -n 20
-
-# Check metadata endpoints (requires auth token)
-curl -fsS http://localhost:3000/api/v1/currencies | head -n 20
-curl -fsS http://localhost:3000/api/v1/about | head -n 20
-```
-
-## Configuration
-
-Runtime configuration is provided via environment variables. See
-[.env.example](.env.example) for required keys and sensible defaults used for
-local development.
-
-## Build & test
-
-```bash
-# Build
-cargo build
-# Run tests
-cargo test
-# Lint
-cargo clippy -- -D warnings
-```
-
-## Repository layout (high level)
-
-- `src/` — application source code (server, handlers, core logic)
-- `migrations/` — database migrations
-- `docker/` — docker-compose and container helpers
-- `tests/` — Rust tests (`unit/` for logic, `integration/` for API/DB)
-- `compatibility-tests/` — k6 Firefly-III compatibility verification suite
-- `results/compatibility/` — k6 output artifacts (JSON reports, gitignored)
-- `aidlc/` — AI-DLC workspace (design artifacts, decision records, and method memory)
-
-## Documentation
-
-Architecture, NFRs, and construction plans are generated and maintained under
-`aidlc/` as part of the AI-DLC workflow. Run `/aidlc` to start or resume a
-workflow; see `AGENTS.md` for harness setup.
+Please review [our security policy](https://github.com/laravel/rust/security/policy) on how to report security vulnerabilities.
 
 ## License
 
-This project is licensed under the BSD-3-Clause license. See [LICENSE](LICENSE)
-for details.
+Laravel for Rust is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).

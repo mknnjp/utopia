@@ -1,1 +1,1 @@
-.vendor/aidlc-workflows/dist/claude/.claude/CLAUDE.md
+@AGENTS.md
