@@ -1,0 +1,1207 @@
+openapi: 3.0.3
+info:
+  title: Utopia API
+  version: 0.1.0
+  description: Firefly-III-compatible household finance API.
+servers:
+  - url: http://localhost:{port}
+    variables:
+      port:
+        default: "8080"
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/accounts:
+    get:
+      tags:
+        - Accounts
+      summary: List accounts
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - name: type
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Account list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FireflyListEnvelopeAccount'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    post:
+      tags:
+        - Accounts
+      summary: Create account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAccountRequest'
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FireflySingleEnvelopeAccount'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/accounts/{id}:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    get:
+      tags:
+        - Accounts
+      summary: Get account
+      responses:
+        '200':
+          description: Account details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FireflySingleEnvelopeAccount'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    put:
+      tags:
+        - Accounts
+      summary: Update account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAccountRequest'
+      responses:
+        '200':
+          description: Account updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FireflySingleEnvelopeAccount'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    delete:
+      tags:
+        - Accounts
+      summary: Delete account
+      responses:
+        '204':
+          description: Account deleted
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/tokens:
+    post:
+      tags:
+        - Tokens
+      summary: Issue a personal access token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenRequest'
+      responses:
+        '200':
+          description: Token issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenIssuanceResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/tokens/{id}:
+    parameters:
+      - $ref: '#/components/parameters/TokenId'
+    delete:
+      tags:
+        - Tokens
+      summary: Revoke a personal access token
+      responses:
+        '204':
+          description: Token revoked
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/bootstrap/tokens:
+    post:
+      tags:
+        - Bootstrap
+      summary: Issue a bootstrap token
+      security:
+        - bootstrapKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenRequest'
+      responses:
+        '200':
+          description: Bootstrap token issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenIssuanceResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          description: Rate limited
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FireflyErrorResponse'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /metrics:
+    get:
+      tags:
+        - Metrics
+      summary: Prometheus metrics endpoint
+      security: []
+      responses:
+        '200':
+          description: Metrics payload
+          content:
+            text/plain:
+              schema:
+                type: string
+
+  /api/v1/accounts/{id}/transactions:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    get:
+      tags:
+        - Transactions
+      summary: List account transactions
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Account transaction list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FireflyListEnvelopeTransaction'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/transactions:
+    get:
+      tags:
+        - Transactions
+      summary: List transactions
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - name: start
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: end
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: type
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [withdrawal, deposit, transfer]
+      responses:
+        '200':
+          description: Transaction list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FireflyListEnvelopeTransaction'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    post:
+      tags:
+        - Transactions
+      summary: Create transaction
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTransactionRequest'
+      responses:
+        '201':
+          description: Transaction created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FireflySingleEnvelopeTransaction'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/transactions/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags:
+        - Transactions
+      summary: Get transaction
+      responses:
+        '200':
+          description: Transaction details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FireflySingleEnvelopeTransaction'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    put:
+      tags:
+        - Transactions
+      summary: Update transaction
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTransactionRequest'
+      responses:
+        '200':
+          description: Transaction updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FireflySingleEnvelopeTransaction'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    delete:
+      tags:
+        - Transactions
+      summary: Delete transaction
+      responses:
+        '204':
+          description: Transaction deleted
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/v1/currencies:
+    get:
+      tags:
+        - Currencies
+      summary: List currencies
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Currency list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FireflyListEnvelopeCurrency'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/v1/about:
+    get:
+      tags:
+        - About
+      summary: Get system information
+      responses:
+        '200':
+          description: System information
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FireflyListEnvelopeSystemInfo'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/v1/about/user:
+    get:
+      tags:
+        - About
+      summary: Get authenticated user profile
+      responses:
+        '200':
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FireflySingleEnvelopeUser'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+components:
+  parameters:
+    Page:
+      name: page
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+    AccountId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    TokenId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+    bootstrapKey:
+      type: apiKey
+      in: header
+      name: X-Bootstrap-Key
+  responses:
+    BadRequest:
+      description: Malformed request (invalid path parameter, invalid JSON, or unsupported content type)
+      content:
+        text/plain:
+          schema:
+            type: string
+        application/json:
+          schema:
+            $ref: '#/components/schemas/FireflyErrorResponse'
+    Unauthorized:
+      description: Authentication failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/FireflyErrorResponse'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/FireflyErrorResponse'
+    ValidationError:
+      description: Validation failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/FireflyErrorResponse'
+    UnsupportedMediaType:
+      description: Unsupported media type
+      content:
+        text/plain:
+          schema:
+            type: string
+    ServerError:
+      description: Unexpected server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/FireflyErrorResponse'
+  schemas:
+    FireflyErrorResponse:
+      type: object
+      required:
+        - message
+        - errors
+      properties:
+        message:
+          type: string
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+    PaginationMeta:
+      type: object
+      required:
+        - total
+        - count
+        - per_page
+        - current_page
+        - total_pages
+      properties:
+        total:
+          type: integer
+          format: int64
+        count:
+          type: integer
+          format: int64
+        per_page:
+          type: integer
+        current_page:
+          type: integer
+        total_pages:
+          type: integer
+    FireflyListMeta:
+      type: object
+      required:
+        - pagination
+      properties:
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+    FireflyListEnvelopeAccount:
+      type: object
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/FireflyAccountResource'
+        meta:
+          $ref: '#/components/schemas/FireflyListMeta'
+    FireflySingleEnvelopeAccount:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          $ref: '#/components/schemas/FireflyAccountResource'
+    FireflyLink:
+      type: object
+      required:
+        - rel
+        - uri
+      properties:
+        rel:
+          type: string
+        uri:
+          type: string
+    FireflyAccountResource:
+      type: object
+      required:
+        - type
+        - id
+        - attributes
+        - links
+      properties:
+        type:
+          type: string
+          example: accounts
+        id:
+          type: string
+          format: uuid
+        attributes:
+          $ref: '#/components/schemas/FireflyAccountAttributes'
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/FireflyLink'
+    FireflyAccountAttributes:
+      type: object
+      required:
+        - created_at
+        - updated_at
+        - name
+        - type
+        - currency_code
+        - current_balance
+        - active
+        - currency_decimal_places
+        - primary_currency_code
+        - primary_currency_name
+        - primary_currency_symbol
+        - primary_currency_decimal_places
+        - current_balance_date
+        - include_net_worth
+      properties:
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        name:
+          type: string
+        type:
+          type: string
+        currency_code:
+          type: string
+        current_balance:
+          type: string
+        active:
+          type: boolean
+        order:
+          type: integer
+          nullable: true
+        currency_name:
+          type: string
+          nullable: true
+        currency_symbol:
+          type: string
+          nullable: true
+        currency_decimal_places:
+          type: integer
+        primary_currency_code:
+          type: string
+        primary_currency_name:
+          type: string
+        primary_currency_symbol:
+          type: string
+        primary_currency_decimal_places:
+          type: integer
+        initial_balance:
+          type: string
+          nullable: true
+        virtual_balance:
+          type: string
+          nullable: true
+        current_balance_date:
+          type: string
+          format: date-time
+        notes:
+          type: string
+          nullable: true
+        iban:
+          type: string
+          nullable: true
+        bic:
+          type: string
+          nullable: true
+        account_number:
+          type: string
+          nullable: true
+        opening_balance:
+          type: string
+          nullable: true
+        opening_balance_date:
+          type: string
+          format: date-time
+          nullable: true
+        include_net_worth:
+          type: boolean
+        account_role:
+          type: string
+          nullable: true
+        liability_type:
+          type: string
+          nullable: true
+        liability_direction:
+          type: string
+          nullable: true
+        interest:
+          type: string
+          nullable: true
+        interest_period:
+          type: string
+          nullable: true
+        credit_card_type:
+          type: string
+          nullable: true
+        monthly_payment_date:
+          type: string
+          nullable: true
+    CreateAccountRequest:
+      type: object
+      required:
+        - name
+        - type
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+        currency_code:
+          type: string
+          nullable: true
+        active:
+          type: boolean
+          nullable: true
+        include_net_worth:
+          type: boolean
+          nullable: true
+        account_role:
+          type: string
+          nullable: true
+        iban:
+          type: string
+          nullable: true
+        bic:
+          type: string
+          nullable: true
+        account_number:
+          type: string
+          nullable: true
+        opening_balance:
+          type: string
+          nullable: true
+        opening_balance_date:
+          type: string
+          format: date-time
+          nullable: true
+        virtual_balance:
+          type: string
+          nullable: true
+        notes:
+          type: string
+          nullable: true
+        liability_type:
+          type: string
+          nullable: true
+        liability_direction:
+          type: string
+          nullable: true
+        interest:
+          type: string
+          nullable: true
+        interest_period:
+          type: string
+          nullable: true
+    UpdateAccountRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          nullable: true
+        type:
+          type: string
+          nullable: true
+        currency_code:
+          type: string
+          nullable: true
+        active:
+          type: boolean
+          nullable: true
+        include_net_worth:
+          type: boolean
+          nullable: true
+        account_role:
+          type: string
+          nullable: true
+        iban:
+          type: string
+          nullable: true
+        bic:
+          type: string
+          nullable: true
+        account_number:
+          type: string
+          nullable: true
+        opening_balance:
+          type: string
+          nullable: true
+        opening_balance_date:
+          type: string
+          format: date-time
+          nullable: true
+        virtual_balance:
+          type: string
+          nullable: true
+        notes:
+          type: string
+          nullable: true
+        liability_type:
+          type: string
+          nullable: true
+        liability_direction:
+          type: string
+          nullable: true
+        interest:
+          type: string
+          nullable: true
+        interest_period:
+          type: string
+          nullable: true
+    TokenRequest:
+      type: object
+      required:
+        - label
+      properties:
+        label:
+          type: string
+    TokenIssuanceResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          $ref: '#/components/schemas/TokenIssuancePayload'
+    TokenIssuancePayload:
+      type: object
+      required:
+        - id
+        - label
+        - token
+        - status
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        label:
+          type: string
+        token:
+          type: string
+        status:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    FireflyListEnvelopeTransaction:
+      type: object
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/FireflyTransactionResource'
+        meta:
+          $ref: '#/components/schemas/FireflyListMeta'
+    FireflySingleEnvelopeTransaction:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          $ref: '#/components/schemas/FireflyTransactionResource'
+    FireflyTransactionResource:
+      type: object
+      required:
+        - type
+        - id
+        - attributes
+        - links
+      properties:
+        type:
+          type: string
+          example: transactions
+        id:
+          type: string
+          format: uuid
+        attributes:
+          $ref: '#/components/schemas/FireflyTransactionAttributes'
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/FireflyLink'
+    FireflyTransactionAttributes:
+      type: object
+      required:
+        - created_at
+        - updated_at
+        - user
+        - group_id
+        - type
+        - date
+        - description
+        - amount
+        - currency_code
+        - reconciled
+      properties:
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        user:
+          type: string
+        group_id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [withdrawal, deposit, transfer]
+        date:
+          type: string
+          format: date-time
+        description:
+          type: string
+        amount:
+          type: string
+        currency_code:
+          type: string
+        source_id:
+          type: string
+          format: uuid
+          nullable: true
+        source_name:
+          type: string
+          nullable: true
+        destination_id:
+          type: string
+          format: uuid
+          nullable: true
+        destination_name:
+          type: string
+          nullable: true
+        category_name:
+          type: string
+          nullable: true
+        notes:
+          type: string
+          nullable: true
+        reconciled:
+          type: boolean
+    CreateTransactionRequest:
+      type: object
+      required:
+        - transaction_type
+        - description
+        - amount
+        - currency_code
+      properties:
+        group_id:
+          type: string
+          format: uuid
+        transaction_type:
+          type: string
+          enum: [withdrawal, deposit, transfer]
+        description:
+          type: string
+        amount:
+          type: string
+        currency_code:
+          type: string
+        date:
+          type: string
+          format: date-time
+        source_id:
+          type: string
+          format: uuid
+          nullable: true
+        destination_id:
+          type: string
+          format: uuid
+          nullable: true
+        category_name:
+          type: string
+          nullable: true
+        notes:
+          type: string
+          nullable: true
+        reconciled:
+          type: boolean
+          nullable: true
+    UpdateTransactionRequest:
+      type: object
+      properties:
+        transaction_type:
+          type: string
+          enum: [withdrawal, deposit, transfer]
+          nullable: true
+        description:
+          type: string
+          nullable: true
+        amount:
+          type: string
+          nullable: true
+        currency_code:
+          type: string
+          nullable: true
+        date:
+          type: string
+          format: date-time
+          nullable: true
+        source_id:
+          type: string
+          format: uuid
+          nullable: true
+        destination_id:
+          type: string
+          format: uuid
+          nullable: true
+        category_name:
+          type: string
+          nullable: true
+        notes:
+          type: string
+          nullable: true
+        reconciled:
+          type: boolean
+          nullable: true
+
+    FireflyCurrencyAttributes:
+      type: object
+      required:
+        - created_at
+        - updated_at
+        - code
+        - name
+        - symbol
+        - decimal_places
+        - default
+        - enabled
+      properties:
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        code:
+          type: string
+        name:
+          type: string
+        symbol:
+          type: string
+        decimal_places:
+          type: integer
+        default:
+          type: boolean
+        enabled:
+          type: boolean
+
+    FireflyCurrencyResource:
+      type: object
+      required:
+        - type
+        - id
+        - attributes
+        - links
+      properties:
+        type:
+          type: string
+          example: currencies
+        id:
+          type: string
+        attributes:
+          $ref: '#/components/schemas/FireflyCurrencyAttributes'
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/FireflyLink'
+
+    FireflyListEnvelopeCurrency:
+      type: object
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/FireflyCurrencyResource'
+        meta:
+          $ref: '#/components/schemas/FireflyListMeta'
+
+    FireflyUserAttributes:
+      type: object
+      required:
+        - created_at
+        - updated_at
+        - email
+        - blocked
+        - blocked_code
+        - role
+      properties:
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        email:
+          type: string
+        blocked:
+          type: boolean
+        blocked_code:
+          type: string
+          nullable: true
+        role:
+          type: string
+
+    FireflyUserResource:
+      type: object
+      required:
+        - type
+        - id
+        - attributes
+      properties:
+        type:
+          type: string
+          example: users
+        id:
+          type: string
+          format: uuid
+        attributes:
+          $ref: '#/components/schemas/FireflyUserAttributes'
+
+    FireflySingleEnvelopeUser:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          $ref: '#/components/schemas/FireflyUserResource'
+
+    FireflySystemInfoAttributes:
+      type: object
+      required:
+        - title
+        - value
+      properties:
+        title:
+          type: string
+        value:
+          type: string
+
+    FireflySystemInfoResource:
+      type: object
+      required:
+        - type
+        - id
+        - attributes
+      properties:
+        type:
+          type: string
+          example: system_info
+        id:
+          type: integer
+        attributes:
+          $ref: '#/components/schemas/FireflySystemInfoAttributes'
+
+    FireflyListEnvelopeSystemInfo:
+      type: object
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/FireflySystemInfoResource'
+        meta:
+          $ref: '#/components/schemas/FireflyListMeta'
