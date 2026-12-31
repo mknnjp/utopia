@@ -77,10 +77,9 @@ jobs:
                   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
     compatibility:
-        name: Firefly-III compatibility (advisory)
+        name: Firefly-III compatibility
         runs-on: ubuntu-latest
         needs: [rust]
-        continue-on-error: true
         services:
             postgres:
                 image: postgres:18-alpine

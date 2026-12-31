@@ -22,13 +22,13 @@ class Settings(BaseSettings):
         populate_by_name=True,
     )
 
-    app_base_url: str = Field(default="http://localhost:3001", alias="APP_BASE_URL")
+    app_base_url: str = Field(default="http://localhost:8000", alias="APP_BASE_URL")
     bootstrap_key: str = Field(
         default="replace-me-with-long-random-bootstrap-secret",
         alias="BOOTSTRAP_KEY",
     )
     bootstrap_user_email: str = Field(
-        default="bootstrap@utopia.local",
+        default="utopia@example.com",
         alias="BOOTSTRAP_USER_EMAIL",
     )
     api_token: str | None = Field(default=None, alias="UTOPIA_API_TOKEN")

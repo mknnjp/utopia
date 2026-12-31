@@ -8,10 +8,13 @@ from pydantic import BaseModel
 
 from utopia_compat.config import Settings, get_settings
 from utopia_compat.models import (
+    AboutResponse,
+    AboutUserResponse,
     AccountListResponse,
     AccountSingleResponse,
     CreateAccountRequest,
     CreateTransactionRequest,
+    CurrencyListResponse,
     FireflyErrorResponse,
     TokenIssuanceResponse,
     TokenRequest,
@@ -146,7 +149,7 @@ class ApiClient:
         )
         return self._response_model(response, TokenIssuanceResponse)
 
-    def revoke_token(self, token_id: str) -> ApiResponse[object]:
+    def revoke_token(self, token_id: int) -> ApiResponse[object]:
         response = self.request(
             "DELETE",
             f"/api/v1/tokens/{token_id}",
@@ -167,13 +170,13 @@ class ApiClient:
         if limit is not None:
             params["limit"] = limit
         if account_type is not None:
-            params["type"] = account_type
+            params["account_type"] = account_type
         response = self.request(
             "GET", "/api/v1/accounts", headers=self.auth_headers, params=params or None
         )
         return self._response_model(response, AccountListResponse)
 
-    def get_account(self, account_id: str) -> ApiResponse[AccountSingleResponse]:
+    def get_account(self, account_id: int) -> ApiResponse[AccountSingleResponse]:
         response = self.request("GET", f"/api/v1/accounts/{account_id}", headers=self.auth_headers)
         return self._response_model(response, AccountSingleResponse)
 
@@ -187,7 +190,7 @@ class ApiClient:
         return self._response_model(response, AccountSingleResponse)
 
     def update_account(
-        self, account_id: str, payload: UpdateAccountRequest
+        self, account_id: int, payload: UpdateAccountRequest
     ) -> ApiResponse[AccountSingleResponse]:
         response = self.request(
             "PUT",
@@ -197,7 +200,7 @@ class ApiClient:
         )
         return self._response_model(response, AccountSingleResponse)
 
-    def delete_account(self, account_id: str) -> ApiResponse[object]:
+    def delete_account(self, account_id: int) -> ApiResponse[object]:
         response = self.request(
             "DELETE", f"/api/v1/accounts/{account_id}", headers=self.auth_headers
         )
@@ -208,27 +211,24 @@ class ApiClient:
         *,
         page: int | None = None,
         limit: int | None = None,
-        transaction_type: str | None = None,
-        start: str | None = None,
-        end: str | None = None,
+        source_id: int | None = None,
+        destination_id: int | None = None,
     ) -> ApiResponse[TransactionListResponse]:
         params: dict[str, str | int] = {}
         if page is not None:
             params["page"] = page
         if limit is not None:
             params["limit"] = limit
-        if transaction_type is not None:
-            params["type"] = transaction_type
-        if start is not None:
-            params["start"] = start
-        if end is not None:
-            params["end"] = end
+        if source_id is not None:
+            params["source_id"] = source_id
+        if destination_id is not None:
+            params["destination_id"] = destination_id
         response = self.request(
             "GET", "/api/v1/transactions", headers=self.auth_headers, params=params or None
         )
         return self._response_model(response, TransactionListResponse)
 
-    def get_transaction(self, transaction_id: str) -> ApiResponse[TransactionSingleResponse]:
+    def get_transaction(self, transaction_id: int) -> ApiResponse[TransactionSingleResponse]:
         response = self.request(
             "GET", f"/api/v1/transactions/{transaction_id}", headers=self.auth_headers
         )
@@ -246,7 +246,7 @@ class ApiClient:
         return self._response_model(response, TransactionSingleResponse)
 
     def update_transaction(
-        self, transaction_id: str, payload: UpdateTransactionRequest
+        self, transaction_id: int, payload: UpdateTransactionRequest
     ) -> ApiResponse[TransactionSingleResponse]:
         response = self.request(
             "PUT",
@@ -256,14 +256,14 @@ class ApiClient:
         )
         return self._response_model(response, TransactionSingleResponse)
 
-    def delete_transaction(self, transaction_id: str) -> ApiResponse[object]:
+    def delete_transaction(self, transaction_id: int) -> ApiResponse[object]:
         response = self.request(
             "DELETE", f"/api/v1/transactions/{transaction_id}", headers=self.auth_headers
         )
         return self._response_any(response)
 
     def list_account_transactions(
-        self, account_id: str, *, page: int | None = None, limit: int | None = None
+        self, account_id: int, *, page: int | None = None, limit: int | None = None
     ) -> ApiResponse[TransactionListResponse]:
         params: dict[str, str | int] = {}
         if page is not None:
@@ -278,17 +278,17 @@ class ApiClient:
         )
         return self._response_model(response, TransactionListResponse)
 
-    def about(self) -> ApiResponse[object]:
+    def about(self) -> ApiResponse[AboutResponse]:
         response = self.request("GET", "/api/v1/about", headers=self.auth_headers)
-        return self._response_any(response)
+        return self._response_model(response, AboutResponse)
 
-    def about_user(self) -> ApiResponse[object]:
+    def about_user(self) -> ApiResponse[AboutUserResponse]:
         response = self.request("GET", "/api/v1/about/user", headers=self.auth_headers)
-        return self._response_any(response)
+        return self._response_model(response, AboutUserResponse)
 
-    def currencies(self) -> ApiResponse[object]:
+    def currencies(self) -> ApiResponse[CurrencyListResponse]:
         response = self.request("GET", "/api/v1/currencies", headers=self.auth_headers)
-        return self._response_any(response)
+        return self._response_model(response, CurrencyListResponse)
 
     def parse_error(self, response: ApiResponse[object]) -> FireflyErrorResponse | None:
         if response.json_body is None:

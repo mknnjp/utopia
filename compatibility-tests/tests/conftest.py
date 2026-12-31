@@ -19,7 +19,7 @@ FIXTURES_DIR = REPO_ROOT / "compatibility-tests" / "fixtures"
 class BootstrappedContext:
     settings: Settings
     token: str
-    token_id: str
+    token_id: int
     issuance: TokenIssuanceResponse
 
 
@@ -34,8 +34,7 @@ def bootstrap_context(settings: Settings) -> Iterator[BootstrappedContext]:
     """Bootstrap once per test session.
 
     If UTOPIA_API_TOKEN is already present (e.g. CI after explicit bootstrap step),
-    use it and fetch token metadata via an authenticated call is not possible; instead
-    issue a separate token for revocation tests through /api/v1/tokens.
+    use it and issue a separate token for revocation tests through /api/v1/tokens.
     """
     configured = os.environ.get("UTOPIA_API_TOKEN")
     with ApiClient(settings=settings) as client:
@@ -43,7 +42,6 @@ def bootstrap_context(settings: Settings) -> Iterator[BootstrappedContext]:
             client.token = configured.strip()
             about = client.about_user()
             assert about.status_code == 200, about.text
-            # No bootstrap issuance payload available; issue a token for metadata.
             issued = client.issue_token(label="pytest-session")
             assert issued.status_code == 200, issued.text
             assert issued.model is not None
