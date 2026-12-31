@@ -14,6 +14,7 @@ RUN apk add --no-cache musl-dev openssl-dev pkgconfig
 COPY Cargo.toml Cargo.lock* ./
 COPY src ./src
 COPY database/migrations ./database/migrations
+COPY database/seeders ./database/seeders
 
 RUN cargo build --release
 
@@ -24,8 +25,8 @@ WORKDIR /app
 RUN adduser -D utopia
 RUN apk add --no-cache curl
 
-# Binary is named after the Cargo package: utopia-laravel-rust.
-COPY --from=builder /app/target/release/utopia-laravel-rust /app/utopia-laravel-rust
+# Binary is named after the Cargo package: utopia.
+COPY --from=builder /app/target/release/utopia /app/utopia
 COPY --from=builder /app/database/migrations ./database/migrations
 
 # storage/ is written to at runtime (uploads, logs, sessions).
@@ -38,4 +39,4 @@ EXPOSE 8000
 ENV SERVER_HOST=0.0.0.0
 ENV SERVER_PORT=8000
 
-ENTRYPOINT ["/app/utopia-laravel-rust"]
+ENTRYPOINT ["/app/utopia"]
