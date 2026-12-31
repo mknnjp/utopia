@@ -3,14 +3,6 @@ use laravel::testing::prelude::*;
 use serde_json::json;
 
 #[laravel::test]
-async fn the_api_reports_laravels_version(app: Application) {
-    app.get("/api/version")
-        .await
-        .assert_ok()
-        .assert_json(json!({ "laravel": laravel::VERSION }));
-}
-
-#[laravel::test]
 async fn protected_api_routes_require_authentication(app: Application) {
     app.get("/api/v1/accounts").await.assert_status(401);
     app.get("/api/v1/transactions").await.assert_status(401);

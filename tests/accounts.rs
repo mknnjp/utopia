@@ -64,7 +64,7 @@ async fn an_account_can_be_created(app: Application) -> laravel::Result<()> {
         .acting_as(&user)
         .json(json!({
             "name": "Main account",
-            "type": "asset",
+            "account_type": "asset",
             "currency_code": "JPY",
             "opening_balance": "1000.00",
         }))

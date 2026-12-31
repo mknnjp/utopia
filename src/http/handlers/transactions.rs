@@ -69,10 +69,7 @@ pub async fn index(
     Ok(Json(transactions))
 }
 
-pub async fn show(
-    Authenticated(user): Authenticated<User>,
-    Params(id): Params<u64>,
-) -> laravel::Result<Json<Value>> {
+pub async fn show(Authenticated(user): Authenticated<User>, Params(id): Params<u64>) -> laravel::Result<Json<Value>> {
     let transaction = Transaction::query()
         .filter(Transaction::user_id.eq(user.id) & Transaction::id.eq(id))
         .first()
@@ -136,74 +133,59 @@ pub async fn update(
         .await?
         .or_abort(404)?;
 
-    if let Some(description) = input.description.present() {
-        transaction.description = description.clone();
-    }
-    if let Some(amount) = input.amount.present() {
-        transaction.amount = amount.clone();
-    }
-    if let Some(currency_code) = input.currency_code.present() {
-        transaction.currency_code = currency_code.clone();
-    }
-    if let Some(date) = input.date.present() {
-        transaction.date = *date;
-    }
-    if let Some(source_id) = input.source_id.present() {
-        if let Some(source_id) = source_id {
-            let owned = Account::query()
-                .filter(Account::user_id.eq(user.id) & Account::id.eq(*source_id))
-                .first()
-                .await?;
-            if owned.is_none() {
-                invalid!(source_id => "No account exists with this ID.");
-            }
+    // Don't modify `transaction` before `update!` — see accounts.rs for the reason.
+    if let Some(source_id) = input.source_id.present().copied().flatten() {
+        let owned = Account::query()
+            .filter(Account::user_id.eq(user.id) & Account::id.eq(source_id))
+            .first()
+            .await?;
+        if owned.is_none() {
+            invalid!(source_id => "No account exists with this ID.");
         }
-
-        transaction.source_id = *source_id;
     }
-    if let Some(destination_id) = input.destination_id.present() {
-        if let Some(destination_id) = destination_id {
-            let owned = Account::query()
-                .filter(Account::user_id.eq(user.id) & Account::id.eq(*destination_id))
-                .first()
-                .await?;
-            if owned.is_none() {
-                invalid!(destination_id => "No account exists with this ID.");
-            }
+    if let Some(destination_id) = input.destination_id.present().copied().flatten() {
+        let owned = Account::query()
+            .filter(Account::user_id.eq(user.id) & Account::id.eq(destination_id))
+            .first()
+            .await?;
+        if owned.is_none() {
+            invalid!(destination_id => "No account exists with this ID.");
         }
-
-        transaction.destination_id = *destination_id;
-    }
-    if let Some(category_name) = input.category_name.present() {
-        transaction.category_name = category_name.clone();
-    }
-    if let Some(notes) = input.notes.present() {
-        transaction.notes = notes.clone();
-    }
-    if let Some(reconciled) = input.reconciled.present() {
-        transaction.reconciled = *reconciled;
     }
 
     update!(transaction {
-        description: transaction.description.clone(),
-        amount: transaction.amount.clone(),
-        currency_code: transaction.currency_code.clone(),
-        date: transaction.date,
-        source_id: transaction.source_id,
-        destination_id: transaction.destination_id,
-        category_name: transaction.category_name.clone(),
-        notes: transaction.notes.clone(),
-        reconciled: transaction.reconciled,
+        description: input
+            .description
+            .present()
+            .cloned()
+            .unwrap_or(transaction.description.clone()),
+        amount: input.amount.present().cloned().unwrap_or(transaction.amount.clone()),
+        currency_code: input
+            .currency_code
+            .present()
+            .cloned()
+            .unwrap_or(transaction.currency_code.clone()),
+        date: input.date.present().copied().unwrap_or(transaction.date),
+        source_id: input.source_id.present().copied().unwrap_or(transaction.source_id),
+        destination_id: input
+            .destination_id
+            .present()
+            .copied()
+            .unwrap_or(transaction.destination_id),
+        category_name: input
+            .category_name
+            .present()
+            .cloned()
+            .unwrap_or(transaction.category_name.clone()),
+        notes: input.notes.present().cloned().unwrap_or(transaction.notes.clone()),
+        reconciled: input.reconciled.present().copied().unwrap_or(transaction.reconciled),
     })
     .await?;
 
     Ok(Json(json!({ "data": transaction })))
 }
 
-pub async fn destroy(
-    Authenticated(user): Authenticated<User>,
-    Params(id): Params<u64>,
-) -> laravel::Result<NoContent> {
+pub async fn destroy(Authenticated(user): Authenticated<User>, Params(id): Params<u64>) -> laravel::Result<NoContent> {
     let transaction = Transaction::query()
         .filter(Transaction::user_id.eq(user.id) & Transaction::id.eq(id))
         .first()

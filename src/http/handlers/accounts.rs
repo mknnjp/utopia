@@ -12,7 +12,6 @@ use crate::models::{Account, Currency, Transaction, User};
 #[laravel::query]
 #[derive(serde::Serialize)]
 pub struct ListAccountsQuery {
-
     #[validate(min_value(1), max_value(100))]
     pub limit: Option<u64>,
     pub account_type: Option<String>,
@@ -143,78 +142,71 @@ pub async fn update(
         .await?
         .or_abort(404)?;
 
-    if let Some(name) = input.name.present() {
-        account.name = name.clone();
-    }
-    if let Some(account_type) = input.account_type.present() {
-        account.account_type = account_type.clone();
-    }
-    if let Some(currency_code) = input.currency_code.present() {
-        account.currency_code = currency_code.clone();
-    }
-    if let Some(opening_balance) = input.opening_balance.present() {
-        account.initial_balance = opening_balance.clone();
-    }
-    if let Some(opening_balance_date) = input.opening_balance_date.present() {
-        account.opening_balance_date = *opening_balance_date;
-    }
-
-
-    if let Some(virtual_balance) = input.virtual_balance.present() {
-        account.virtual_balance = virtual_balance.clone();
-    }
-    if let Some(active) = input.active.present() {
-        account.active = *active;
-    }
-    if let Some(include_net_worth) = input.include_net_worth.present() {
-        account.include_net_worth = *include_net_worth;
-    }
-    if let Some(account_role) = input.account_role.present() {
-        account.account_role = account_role.clone();
-    }
-    if let Some(iban) = input.iban.present() {
-        account.iban = iban.clone();
-    }
-    if let Some(bic) = input.bic.present() {
-        account.bic = bic.clone();
-    }
-    if let Some(account_number) = input.account_number.present() {
-        account.account_number = account_number.clone();
-    }
-    if let Some(notes) = input.notes.present() {
-        account.notes = notes.clone();
-    }
-    if let Some(liability_type) = input.liability_type.present() {
-        account.liability_type = liability_type.clone();
-    }
-    if let Some(liability_direction) = input.liability_direction.present() {
-        account.liability_direction = liability_direction.clone();
-    }
-    if let Some(interest) = input.interest.present() {
-        account.interest = interest.clone();
-    }
-    if let Some(interest_period) = input.interest_period.present() {
-        account.interest_period = interest_period.clone();
-    }
-
+    // Don't modify `account` before `update!` — `update!` computes `Changes::between(before,
+    // updated)` where `before` is taken from `account`. Pre-modifying `account` makes the diff
+    // empty and nothing is written to the database. Pass new values through `update!` instead.
     update!(account {
-        name: account.name.clone(),
-        account_type: account.account_type.clone(),
-        currency_code: account.currency_code.clone(),
-        initial_balance: account.initial_balance.clone(),
-        opening_balance_date: account.opening_balance_date,
-        virtual_balance: account.virtual_balance.clone(),
-        active: account.active,
-        include_net_worth: account.include_net_worth,
-        account_role: account.account_role.clone(),
-        iban: account.iban.clone(),
-        bic: account.bic.clone(),
-        account_number: account.account_number.clone(),
-        notes: account.notes.clone(),
-        liability_type: account.liability_type.clone(),
-        liability_direction: account.liability_direction.clone(),
-        interest: account.interest.clone(),
-        interest_period: account.interest_period.clone(),
+        name: input.name.present().cloned().unwrap_or(account.name.clone()),
+        account_type: input
+            .account_type
+            .present()
+            .cloned()
+            .unwrap_or(account.account_type.clone()),
+        currency_code: input
+            .currency_code
+            .present()
+            .cloned()
+            .unwrap_or(account.currency_code.clone()),
+        initial_balance: input
+            .opening_balance
+            .present()
+            .cloned()
+            .unwrap_or(account.initial_balance.clone()),
+        opening_balance_date: input
+            .opening_balance_date
+            .present()
+            .copied()
+            .unwrap_or(account.opening_balance_date),
+        virtual_balance: input
+            .virtual_balance
+            .present()
+            .cloned()
+            .unwrap_or(account.virtual_balance.clone()),
+        active: input.active.present().copied().unwrap_or(account.active),
+        include_net_worth: input
+            .include_net_worth
+            .present()
+            .copied()
+            .unwrap_or(account.include_net_worth),
+        account_role: input
+            .account_role
+            .present()
+            .cloned()
+            .unwrap_or(account.account_role.clone()),
+        iban: input.iban.present().cloned().unwrap_or(account.iban.clone()),
+        bic: input.bic.present().cloned().unwrap_or(account.bic.clone()),
+        account_number: input
+            .account_number
+            .present()
+            .cloned()
+            .unwrap_or(account.account_number.clone()),
+        notes: input.notes.present().cloned().unwrap_or(account.notes.clone()),
+        liability_type: input
+            .liability_type
+            .present()
+            .cloned()
+            .unwrap_or(account.liability_type.clone()),
+        liability_direction: input
+            .liability_direction
+            .present()
+            .cloned()
+            .unwrap_or(account.liability_direction.clone()),
+        interest: input.interest.present().cloned().unwrap_or(account.interest.clone()),
+        interest_period: input
+            .interest_period
+            .present()
+            .cloned()
+            .unwrap_or(account.interest_period.clone()),
     })
     .await?;
 

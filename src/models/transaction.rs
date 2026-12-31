@@ -4,7 +4,7 @@ use laravel::time::Timestamp;
 
 use crate::models::User;
 
-#[model]
+#[model(table = "transaction_journals")]
 pub struct Transaction {
     pub id: u64,
     pub user_id: u64,
