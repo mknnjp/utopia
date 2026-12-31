@@ -10,7 +10,7 @@ use crate::models::{Account, Transaction};
 use super::bootstrap_user;
 
 /// One deterministic journal fixture. Account references are resolved by name
-/// after the accounts seeder runs, mirroring `scripts/seed/transactions.ts`.
+/// after the accounts seeder runs.
 #[derive(Clone, Copy)]
 struct TransactionFixture {
     group_id: &'static str,

@@ -83,13 +83,7 @@ cargo clippy -- -D warnings
 - `tests/` — Rust tests (`unit/` for logic, `integration/` for API/DB)
 - `compatibility-tests/` — Python (uv/pytest/Schemathesis) Firefly-III compatibility verification suite
 - `results/compatibility/` — compatibility test artifacts (reports, gitignored)
-- `aidlc/` — AI-DLC workspace (design artifacts, decision records, and method memory)
 
-## Documentation
-
-Architecture, NFRs, and construction plans are generated and maintained under
-`aidlc/` as part of the AI-DLC workflow. Run `/aidlc` to start or resume a
-workflow; see `AGENTS.md` for harness setup.
 
 ## License
 

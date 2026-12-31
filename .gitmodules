@@ -2,7 +2,4 @@
 	path = .vendor/rust-lang-reference
 	url = https://github.com/rust-lang/reference.git
 	branch = master
-[submodule ".vendor/aidlc-workflows"]
-	path = .vendor/aidlc-workflows
-	url = https://github.com/awslabs/aidlc-workflows.git
-	branch = v2
+
