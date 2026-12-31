@@ -5,9 +5,14 @@ rule_files:
   - /etc/prometheus/alert.rules.yml
 
 scrape_configs:
+  # NOTE: the Laravel build does not expose a Prometheus /metrics endpoint yet.
+  # This scrape target performs an application up-check only until /metrics is
+  # implemented; the observability stack remains opt-in via the observability
+  # profile.
   - job_name: utopia-api
+    scrape_interval: 5s
     static_configs:
-      - targets: ["utopia-api:3000"]
+      - targets: ["utopia-api:8000"]
 
   - job_name: node-exporter
     static_configs:
