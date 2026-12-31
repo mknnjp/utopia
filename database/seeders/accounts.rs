@@ -10,7 +10,7 @@ use super::bootstrap_user;
 /// Static account chart for the Firefly-III-compatible development dataset.
 ///
 /// Names, types, currencies, balances and descriptive fields mirror the
-/// canonical TypeScript seed (`scripts/seed/accounts.ts`). Balances are stored
+/// canonical TypeScript seed. Balances are stored
 /// on the account itself in this simplified schema (the API never recomputes
 /// them from journals), so they are seeded as fixed fixtures rather than
 /// derived from the transaction list.
