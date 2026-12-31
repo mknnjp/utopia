@@ -6,6 +6,8 @@ use axum::Json;
 use serde::Deserialize;
 use uuid::Uuid;
 
+use crate::api::json_extractor::CustomJson;
+
 #[derive(Debug, Deserialize)]
 pub struct AccountListRequest {
     pub page: Option<String>,
@@ -102,7 +104,7 @@ pub async fn get_account_handler(
 pub async fn create_account_handler(
     State(state): State<Arc<AppState>>,
     Extension(principal): Extension<Principal>,
-    Json(request): Json<CreateAccountRequest>,
+    CustomJson(request): CustomJson<CreateAccountRequest>,
 ) -> Result<
     (
         StatusCode,
@@ -136,7 +138,7 @@ pub async fn update_account_handler(
     State(state): State<Arc<AppState>>,
     Extension(principal): Extension<Principal>,
     Path(account_id): Path<Uuid>,
-    Json(request): Json<UpdateAccountRequest>,
+    CustomJson(request): CustomJson<UpdateAccountRequest>,
 ) -> Result<
     Json<FireflySingleEnvelope<FireflyAccountResource>>,
     (StatusCode, Json<FireflyErrorResponse>),

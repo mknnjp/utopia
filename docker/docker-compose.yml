@@ -119,28 +119,6 @@ services:
     networks:
       - internal
 
-  k6:
-    image: grafana/k6:latest
-    container_name: utopia-k6
-    profiles: ["testing"]
-    user: "${K6_UID:-1000}:${K6_GID:-1000}"
-    environment:
-      APP_BASE_URL: http://utopia-api:3000
-      BOOTSTRAP_KEY: ${BOOTSTRAP_KEY:-replace-me-with-long-random-bootstrap-secret}
-      DATABASE_URL: postgres://utopia:utopia@postgres:5432/utopia?sslmode=disable
-    volumes:
-      - ../compatibility-tests:/scripts/compatibility-tests:ro
-      - ../scripts/seed:/scripts/seed:ro
-      - ../results/compatibility:/scripts/results/compatibility
-    depends_on:
-      utopia-api:
-        condition: service_healthy
-      postgres:
-        condition: service_started
-    networks:
-      - internal
-    working_dir: /scripts/compatibility-tests
-
 volumes:
   postgres_data:
   caddy_data:

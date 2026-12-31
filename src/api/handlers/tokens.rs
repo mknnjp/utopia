@@ -6,6 +6,8 @@ use axum::Json;
 use serde::Deserialize;
 use uuid::Uuid;
 
+use crate::api::json_extractor::CustomJson;
+
 use crate::app::AppState;
 use crate::core::auth::error::AuthError;
 use crate::core::auth::models::Principal;
@@ -19,7 +21,7 @@ pub struct TokenRequest {
 pub async fn issue_token_handler(
     State(state): State<Arc<AppState>>,
     Extension(principal): Extension<Principal>,
-    Json(request): Json<TokenRequest>,
+    CustomJson(request): CustomJson<TokenRequest>,
 ) -> Result<
     Json<crate::core::auth::models::TokenIssuanceResponse>,
     (
@@ -39,7 +41,7 @@ pub async fn issue_token_handler(
 pub async fn bootstrap_issue_token_handler(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
-    Json(request): Json<TokenRequest>,
+    CustomJson(request): CustomJson<TokenRequest>,
 ) -> Result<
     Json<crate::core::auth::models::TokenIssuanceResponse>,
     (
