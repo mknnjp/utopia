@@ -18,18 +18,3 @@
 /storage/framework/sessions/
 /target
 Thumbs.db
-
-# Compatibility test results
-results/compatibility/
-
-# Python (compatibility-tests)
-__pycache__/
-*.py[cod]
-*.egg-info/
-.venv/
-.pytest_cache/
-.ruff_cache/
-.hypothesis/
-.schemathesis/
-coverage.xml
-htmlcov/
