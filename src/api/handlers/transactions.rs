@@ -6,6 +6,8 @@ use axum::Json;
 use serde::Deserialize;
 use uuid::Uuid;
 
+use crate::api::json_extractor::CustomJson;
+
 use crate::app::AppState;
 use crate::core::auth::audit_logger::AuditLogger;
 use crate::core::auth::models::Principal;
@@ -99,7 +101,7 @@ pub async fn get_transaction_handler(
 pub async fn create_transaction_handler(
     State(state): State<Arc<AppState>>,
     Extension(principal): Extension<Principal>,
-    Json(request): Json<CreateTransactionRequest>,
+    CustomJson(request): CustomJson<CreateTransactionRequest>,
 ) -> Result<
     (
         StatusCode,
@@ -137,7 +139,7 @@ pub async fn update_transaction_handler(
     State(state): State<Arc<AppState>>,
     Extension(principal): Extension<Principal>,
     Path(transaction_id): Path<Uuid>,
-    Json(request): Json<UpdateTransactionRequest>,
+    CustomJson(request): CustomJson<UpdateTransactionRequest>,
 ) -> Result<
     Json<FireflySingleEnvelope<FireflyTransactionResource>>,
     (StatusCode, Json<FireflyErrorResponse>),
