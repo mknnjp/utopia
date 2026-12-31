@@ -1,0 +1,185 @@
+name: CI Phase 2 — Compatibility Verification Suite (legacy — disabled)
+
+# DISABLED after the Laravel Rust migration (PR #81 / restoration PR #83).
+# This Python + Schemathesis + Bun + docker-compose flow targeted the axum
+# binary, the old SQL schema and the Bun seed scripts. It is kept for
+# reference and manual dispatch only. The Python compatibility suite will be
+# re-wired into .github/workflows/ci.yml after the Docker/seed reconciliation.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-phase2-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python-quality:
+    name: Python Quality (compatibility-tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: compatibility-tests
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.14.0"
+          python-version: "3.15"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked --dev
+
+      - name: Ruff lint
+        run: uv run ruff check .
+
+      - name: Ruff format check
+        run: uv run ruff format --check .
+
+      - name: Ty type check
+        run: uv run ty check
+
+      - name: Pyright type check
+        run: uv run pyright
+
+  compatibility:
+    name: API Compatibility (Schemathesis + pytest)
+    runs-on: ubuntu-latest
+    needs: python-quality
+    env:
+      APP_BASE_URL: http://localhost:3000
+      BOOTSTRAP_KEY: ${{ secrets.BOOTSTRAP_KEY || 'ci-test-bootstrap-key-2026' }}
+      DATABASE_URL: postgres://utopia:utopia@localhost:5432/utopia?sslmode=disable
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.14.0"
+          python-version: "3.15"
+          enable-cache: true
+
+      - name: Install Python dependencies
+        working-directory: compatibility-tests
+        run: uv sync --locked --dev
+
+      - name: Create .env for CI
+        run: bun run scripts/ci/setup-env.ts
+        env:
+          BOOTSTRAP_KEY: ${{ secrets.BOOTSTRAP_KEY || 'ci-test-bootstrap-key-2026' }}
+
+      - name: Start application stack
+        run: |
+          docker compose -f docker/docker-compose.yml up -d utopia-api postgres
+        env:
+          BOOTSTRAP_KEY: ${{ secrets.BOOTSTRAP_KEY || 'ci-test-bootstrap-key-2026' }}
+
+      - name: Wait for application health
+        run: |
+          echo "Waiting for application to become healthy..."
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:3000/metrics > /dev/null 2>&1; then
+              echo "Application is healthy (metrics endpoint responding)"
+              exit 0
+            fi
+            echo "Attempt $i/30: not ready yet..."
+            sleep 2
+          done
+          echo "Application did not become healthy within 60s"
+          docker compose -f docker/docker-compose.yml logs utopia-api
+          exit 1
+
+      - name: Install seed dependencies
+        working-directory: scripts/seed
+        run: bun install
+
+      - name: Load seed data
+        run: bun run scripts/seed/index.ts
+        env:
+          DATABASE_URL: postgres://utopia:utopia@localhost:5432/utopia?sslmode=disable
+          BOOTSTRAP_KEY: ${{ secrets.BOOTSTRAP_KEY || 'ci-test-bootstrap-key-2026' }}
+
+      - name: Run deterministic compatibility flow tests
+        working-directory: compatibility-tests
+        env:
+          APP_BASE_URL: http://localhost:3000
+          BOOTSTRAP_KEY: ${{ secrets.BOOTSTRAP_KEY || 'ci-test-bootstrap-key-2026' }}
+        run: uv run pytest tests/test_flows.py -v
+
+      - name: Reload seed data before Schemathesis
+        run: bun run scripts/seed/index.ts
+        env:
+          DATABASE_URL: postgres://utopia:utopia@localhost:5432/utopia?sslmode=disable
+          BOOTSTRAP_KEY: ${{ secrets.BOOTSTRAP_KEY || 'ci-test-bootstrap-key-2026' }}
+
+      - name: Issue API token for Schemathesis
+        working-directory: compatibility-tests
+        env:
+          APP_BASE_URL: http://localhost:3000
+          BOOTSTRAP_KEY: ${{ secrets.BOOTSTRAP_KEY || 'ci-test-bootstrap-key-2026' }}
+        run: uv run python -m utopia_compat.token --format env >> "$GITHUB_ENV"
+
+      # Blocking contract gate.
+      #
+      # Only the conformance checks that the current OpenAPI document can
+      # guarantee are blocking: no 5xx crashes, documented status codes,
+      # documented content types, and response-schema conformance. The
+      # positive/negative data-acceptance checks (ST201/ST202/ST203) are
+      # intentionally NOT blocking yet: the schema does not fully model
+      # conditional validation (e.g. deposits require a destination) or
+      # resource-existence checks (random source/destination UUIDs), so
+      # Schemathesis generates schema-valid payloads the server correctly
+      # rejects. Those behaviors are covered deterministically by
+      # tests/test_flows.py, and the full fuzz run below stays advisory.
+      - name: Run Schemathesis conformance gate
+        working-directory: compatibility-tests
+        env:
+          APP_BASE_URL: http://localhost:3000
+          BOOTSTRAP_KEY: ${{ secrets.BOOTSTRAP_KEY || 'ci-test-bootstrap-key-2026' }}
+        run: |
+          mkdir -p ../results/compatibility
+          uv run schemathesis run ../openapi.yaml \
+            --url "$APP_BASE_URL" \
+            --checks not_a_server_error,status_code_conformance,content_type_conformance,response_schema_conformance \
+            --report-junit-path ../results/compatibility/schemathesis-junit.xml \
+            --report junit
+
+      # Advisory full property-based fuzzing. Failures here surface schema
+      # and validation gaps as artifacts without blocking the pipeline.
+      - name: Run full Schemathesis fuzz suite (advisory)
+        if: always()
+        continue-on-error: true
+        working-directory: compatibility-tests
+        env:
+          APP_BASE_URL: http://localhost:3000
+          BOOTSTRAP_KEY: ${{ secrets.BOOTSTRAP_KEY || 'ci-test-bootstrap-key-2026' }}
+        run: |
+          uv run schemathesis run ../openapi.yaml \
+            --url "$APP_BASE_URL" \
+            --report-junit-path ../results/compatibility/schemathesis-full-junit.xml \
+            --report junit
+
+      - name: Upload compatibility results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: compatibility-results
+          path: results/compatibility/
+          retention-days: 30
+
+      - name: Tear down stack
+        if: always()
+        run: docker compose -f docker/docker-compose.yml down -v
