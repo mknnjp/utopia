@@ -1,0 +1,79 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "utopia-compat"
+version = "0.1.0"
+description = "Utopia Firefly-III API compatibility verification suite"
+requires-python = ">=3.15"
+dependencies = [
+    "httpx==0.29.0",
+    "jsonschema-rs==0.67.0",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.4",
+    "schemathesis==4.36.5",
+]
+
+[dependency-groups]
+dev = ["pyright==1.1.414", "pytest==9.2.0", "ruff==0.17.8", "ty==1.5.0"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/utopia_compat"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --strict-config -m 'not contract'"
+markers = [
+    "contract: Schemathesis OpenAPI contract tests (run with -m contract --schemathesis-url or schemathesis CLI)",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py315"
+preview = true
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "ANN", "PYI", "PT", "RUF"]
+
+[tool.ty.environment]
+python-version = "3.15"
+
+[tool.ty.terminal]
+error-on-warning = true
+
+[tool.pyright]
+typeCheckingMode = "strict"
+pythonVersion = "3.15"
+venvPath = "."
+venv = ".venv"
+include = ["src", "tests"]
+# Schemathesis is dynamically typed; keep strict checks but avoid unknown-type noise.
+reportUnknownMemberType = false
+reportUnknownArgumentType = false
+reportUnknownVariableType = false
+reportUnknownParameterType = false
+reportMissingTypeArgument = false
+
+[tool.schemathesis]
+hooks = "utopia_compat.hooks"
+continue-on-failure = true
+
+[tool.schemathesis.generation]
+max-examples = 25
+
+[tool.schemathesis.phases.coverage]
+enabled = true
+
+[tool.schemathesis.phases.fuzzing]
+enabled = true
+
+[tool.schemathesis.phases.examples]
+enabled = true
+
+[tool.schemathesis.phases.stateful]
+enabled = true
+
+[[tool.schemathesis.operations]]
+exclude-path = "/api/v1/bootstrap/tokens"
+enabled = true
