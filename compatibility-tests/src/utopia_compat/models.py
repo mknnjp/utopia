@@ -2,28 +2,11 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class StrictModel(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class FireflyLink(StrictModel):
-    rel: str
-    uri: str
-
-
-class Pagination(StrictModel):
-    total: int
-    count: int
-    per_page: int
-    current_page: int
-    total_pages: int
-
-
-class ListMeta(StrictModel):
-    pagination: Pagination
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
 
 class FireflyErrorResponse(StrictModel):
@@ -31,8 +14,12 @@ class FireflyErrorResponse(StrictModel):
     errors: dict[str, list[str]] = Field(default_factory=dict)
 
 
+class TokenRequest(StrictModel):
+    label: str
+
+
 class TokenIssuanceData(StrictModel):
-    id: str
+    id: int
     label: str
     token: str
     status: str
@@ -43,74 +30,77 @@ class TokenIssuanceResponse(StrictModel):
     data: TokenIssuanceData
 
 
-class TokenRequest(StrictModel):
+class PaginationLink(StrictModel):
+    url: str | None
     label: str
+    page: int | None
+    active: bool
 
 
-class AccountAttributes(StrictModel):
+class Pagination(StrictModel):
+    current_page: int
+    first_page_url: str
+    from_: int | None = Field(alias="from")
+    last_page: int
+    last_page_url: str
+    links: list[PaginationLink]
+    next_page_url: str | None
+    path: str
+    per_page: int
+    prev_page_url: str | None
+    to: int | None
+    total: int
+
+
+class Account(StrictModel):
+    id: int
+    user_id: int
+    account_type: str
+    name: str
+    current_balance: str
+    currency_code: str
+    active: bool
+    initial_balance: str
+    initial_balance_date: str | None
+    virtual_balance: str
+    notes: str | None
+    include_net_worth: bool
+    account_role: str | None
+    iban: str | None
+    bic: str | None
+    account_number: str | None
+    liability_type: str | None
+    liability_direction: str | None
+    interest: str | None
+    interest_period: str | None
+    cc_type: str | None
+    cc_monthly_payment_date: str | None
+    opening_balance_date: str | None
     created_at: str
     updated_at: str
-    name: str
-    type: str
-    currency_code: str
-    current_balance: str
-    active: bool
-    order: int | None = None
-    currency_name: str | None = None
-    currency_symbol: str | None = None
-    currency_decimal_places: int
-    primary_currency_code: str
-    primary_currency_name: str
-    primary_currency_symbol: str
-    primary_currency_decimal_places: int
-    initial_balance: str | None = None
-    virtual_balance: str | None = None
-    current_balance_date: str
-    notes: str | None = None
-    iban: str | None = None
-    bic: str | None = None
-    account_number: str | None = None
-    opening_balance: str | None = None
-    opening_balance_date: str | None = None
-    include_net_worth: bool
-    account_role: str | None = None
-    liability_type: str | None = None
-    liability_direction: str | None = None
-    interest: str | None = None
-    interest_period: str | None = None
-    credit_card_type: str | None = None
-    monthly_payment_date: str | None = None
 
 
-class AccountResource(StrictModel):
-    type: Literal["accounts"]
-    id: str
-    attributes: AccountAttributes
-    links: list[FireflyLink]
-
-
-class AccountListResponse(StrictModel):
-    data: list[AccountResource]
-    meta: ListMeta
+class AccountListResponse(Pagination):
+    data: list[Account]
 
 
 class AccountSingleResponse(StrictModel):
-    data: AccountResource
+    data: Account
 
 
 class CreateAccountRequest(StrictModel):
     name: str
-    type: str
-    currency_code: str | None = None
+    account_type: str
+    currency_code: str
+    opening_balance: str | None = None
+    opening_balance_date: str | None = None
+    virtual_balance: str | None = None
     active: bool | None = None
     include_net_worth: bool | None = None
     account_role: str | None = None
     iban: str | None = None
     bic: str | None = None
     account_number: str | None = None
-    opening_balance: str | None = None
-    opening_balance_date: str | None = None
-    virtual_balance: str | None = None
     notes: str | None = None
     liability_type: str | None = None
     liability_direction: str | None = None
@@ -120,17 +110,17 @@ class CreateAccountRequest(StrictModel):
 
 class UpdateAccountRequest(StrictModel):
     name: str | None = None
-    type: str | None = None
+    account_type: str | None = None
     currency_code: str | None = None
+    opening_balance: str | None = None
+    opening_balance_date: str | None = None
+    virtual_balance: str | None = None
     active: bool | None = None
     include_net_worth: bool | None = None
     account_role: str | None = None
     iban: str | None = None
     bic: str | None = None
     account_number: str | None = None
-    opening_balance: str | None = None
-    opening_balance_date: str | None = None
-    virtual_balance: str | None = None
     notes: str | None = None
     liability_type: str | None = None
     liability_direction: str | None = None
@@ -138,124 +128,82 @@ class UpdateAccountRequest(StrictModel):
     interest_period: str | None = None
 
 
-class TransactionAttributes(StrictModel):
-    created_at: str
-    updated_at: str
-    user: str
+class Transaction(StrictModel):
+    id: int
+    user_id: int
     group_id: str
-    type: Literal["withdrawal", "deposit", "transfer"]
-    date: str
+    transaction_type: Literal["withdrawal", "deposit", "transfer"]
     description: str
     amount: str
     currency_code: str
-    source_id: str | None = None
-    source_name: str | None = None
-    destination_id: str | None = None
-    destination_name: str | None = None
-    category_name: str | None = None
-    notes: str | None = None
+    date: str
+    source_id: int | None
+    destination_id: int | None
+    category_name: str | None
+    notes: str | None
     reconciled: bool
+    created_at: str
+    updated_at: str
 
 
-class TransactionResource(StrictModel):
-    type: Literal["transactions"]
-    id: str
-    attributes: TransactionAttributes
-    links: list[FireflyLink]
-
-
-class TransactionListResponse(StrictModel):
-    data: list[TransactionResource]
-    meta: ListMeta
+class TransactionListResponse(Pagination):
+    data: list[Transaction]
 
 
 class TransactionSingleResponse(StrictModel):
-    data: TransactionResource
+    data: Transaction
 
 
 class CreateTransactionRequest(StrictModel):
-    group_id: str | None = None
+    group_id: str
     transaction_type: Literal["withdrawal", "deposit", "transfer"]
     description: str
     amount: str
     currency_code: str
     date: str | None = None
-    source_id: str | None = None
-    destination_id: str | None = None
+    source_id: int | None = None
+    destination_id: int | None = None
     category_name: str | None = None
     notes: str | None = None
-    reconciled: bool | None = None
 
 
 class UpdateTransactionRequest(StrictModel):
-    transaction_type: Literal["withdrawal", "deposit", "transfer"] | None = None
     description: str | None = None
     amount: str | None = None
     currency_code: str | None = None
     date: str | None = None
-    source_id: str | None = None
-    destination_id: str | None = None
+    source_id: int | None = None
+    destination_id: int | None = None
     category_name: str | None = None
     notes: str | None = None
     reconciled: bool | None = None
 
 
-class AboutAttributes(StrictModel):
-    title: str
-    value: str
-
-
-class AboutResource(StrictModel):
-    type: str
+class Currency(StrictModel):
     id: int
-    attributes: AboutAttributes
-
-
-class AboutListResponse(StrictModel):
-    data: list[AboutResource]
-    meta: ListMeta
-
-
-class UserAttributes(StrictModel):
-    created_at: str
-    updated_at: str
-    email: str
-    blocked: bool
-    blocked_code: str | None = None
-    role: str
-
-
-class UserResource(StrictModel):
-    type: str
-    id: str
-    attributes: UserAttributes
-
-
-class UserSingleResponse(StrictModel):
-    data: UserResource
-
-
-class CurrencyAttributes(StrictModel):
-    created_at: str
-    updated_at: str
     code: str
     name: str
     symbol: str
     decimal_places: int
-    default: bool
-    enabled: bool
-
-
-class CurrencyResource(StrictModel):
-    type: str
-    id: str
-    attributes: CurrencyAttributes
-    links: list[FireflyLink]
+    created_at: str
+    updated_at: str
 
 
 class CurrencyListResponse(StrictModel):
-    data: list[CurrencyResource]
-    meta: ListMeta
+    data: list[Currency]
 
 
-JsonObject = dict[str, JsonValue]
+class AboutResponse(StrictModel):
+    name: str
+    version: str
+    description: str
+
+
+class UserSummary(StrictModel):
+    id: int
+    name: str
+    email: str
+
+
+class AboutUserResponse(StrictModel):
+    data: UserSummary

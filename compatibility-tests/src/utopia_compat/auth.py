@@ -84,17 +84,13 @@ def _bootstrap_error_hint(response: httpx.Response, settings: Settings) -> str:
     hint = (
         f"Failed to bootstrap token (HTTP {response.status_code}) at "
         f"{settings.normalized_base_url}/api/v1/bootstrap/tokens: {body_text}\n"
-        "The bootstrap key is single-use per seeded database. "
-        "If the database was already bootstrapped, re-seed it and retry, or set "
-        "UTOPIA_API_TOKEN to an existing valid token."
+        "Bootstrap token issuance can only be used once per database. "
+        "If the database was already bootstrapped, reseed it (drop/recreate and run "
+        "`migrate --force` then `db:seed --force`) or set UTOPIA_API_TOKEN to an existing "
+        "valid token."
     )
-    if response.status_code == 401 and "bootstrap_key_already_used" in body_text:
-        hint += (
-            "\nDetected `bootstrap_key_already_used`. Re-run seed (bun run scripts/seed/index.ts) "
-            "before issuing a new bootstrap token."
-        )
+    if response.status_code == 409:
+        hint += "\nThe bootstrap key has already been consumed for this database."
     if response.status_code == 429:
-        hint += (
-            "\nDetected rate limiting on bootstrap endpoint; wait for the retry window or re-seed."
-        )
+        hint += "\nThe bootstrap endpoint is rate limited; wait for the retry window or reseed."
     return hint

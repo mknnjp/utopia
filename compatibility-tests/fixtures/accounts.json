@@ -2,174 +2,198 @@
   "listEnvelope": {
     "type": "object",
     "required": [
+      "current_page",
       "data",
-      "meta"
+      "first_page_url",
+      "from",
+      "last_page",
+      "last_page_url",
+      "links",
+      "next_page_url",
+      "path",
+      "per_page",
+      "prev_page_url",
+      "to",
+      "total"
     ],
     "properties": {
+      "current_page": {
+        "type": "integer",
+        "minimum": 1
+      },
       "data": {
         "type": "array",
         "items": {
           "$ref": "#/definitions/accountResource"
         }
       },
-      "meta": {
-        "type": "object",
-        "required": [
-          "pagination"
+      "first_page_url": {
+        "type": "string"
+      },
+      "from": {
+        "type": [
+          "integer",
+          "null"
         ],
-        "properties": {
-          "pagination": {
-            "type": "object",
-            "required": [
-              "total",
-              "count",
-              "per_page",
-              "current_page",
-              "total_pages"
-            ],
-            "properties": {
-              "total": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "count": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "per_page": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "current_page": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "total_pages": {
-                "type": "integer",
-                "minimum": 0
-              }
-            }
-          }
+        "minimum": 1
+      },
+      "last_page": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "last_page_url": {
+        "type": "string"
+      },
+      "links": {
+        "type": "array",
+        "items": {
+          "$ref": "#/definitions/paginationLink"
         }
+      },
+      "next_page_url": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "path": {
+        "type": "string"
+      },
+      "per_page": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "prev_page_url": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "to": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 1
+      },
+      "total": {
+        "type": "integer",
+        "minimum": 0
       }
     },
     "definitions": {
-      "accountResource": {
+      "paginationLink": {
         "type": "object",
         "required": [
-          "type",
-          "id",
-          "attributes",
-          "links"
+          "url",
+          "label",
+          "page",
+          "active"
         ],
         "properties": {
-          "type": {
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
             "type": "string"
           },
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "attributes": {
-            "$ref": "#/definitions/accountAttributes"
-          },
-          "links": {
-            "type": "array"
-          }
-        }
-      },
-      "accountAttributes": {
-        "type": "object",
-        "required": [
-          "created_at",
-          "updated_at",
-          "name",
-          "type",
-          "currency_code",
-          "current_balance",
-          "active",
-          "currency_decimal_places",
-          "primary_currency_code",
-          "primary_currency_name",
-          "primary_currency_symbol",
-          "primary_currency_decimal_places",
-          "current_balance_date",
-          "include_net_worth"
-        ],
-        "properties": {
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "name": {
-            "type": "string"
-          },
-          "type": {
-            "type": "string"
-          },
-          "currency_code": {
-            "type": "string"
-          },
-          "current_balance": {
-            "type": "string"
-          },
-          "active": {
-            "type": "boolean"
-          },
-          "order": {
+          "page": {
             "type": [
               "integer",
               "null"
             ]
           },
-          "currency_name": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "accountResource": {
+        "type": "object",
+        "required": [
+          "id",
+          "user_id",
+          "account_type",
+          "name",
+          "current_balance",
+          "currency_code",
+          "active",
+          "initial_balance",
+          "initial_balance_date",
+          "virtual_balance",
+          "notes",
+          "include_net_worth",
+          "account_role",
+          "iban",
+          "bic",
+          "account_number",
+          "liability_type",
+          "liability_direction",
+          "interest",
+          "interest_period",
+          "cc_type",
+          "cc_monthly_payment_date",
+          "opening_balance_date",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
           },
-          "currency_symbol": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "user_id": {
+            "type": "integer",
+            "minimum": 1
           },
-          "currency_decimal_places": {
-            "type": "integer"
+          "account_type": {
+            "type": "string",
+            "minLength": 1
           },
-          "primary_currency_code": {
-            "type": "string"
+          "name": {
+            "type": "string",
+            "minLength": 1
           },
-          "primary_currency_name": {
-            "type": "string"
+          "current_balance": {
+            "type": "string",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
           },
-          "primary_currency_symbol": {
-            "type": "string"
+          "currency_code": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
           },
-          "primary_currency_decimal_places": {
-            "type": "integer"
+          "active": {
+            "type": "boolean"
           },
           "initial_balance": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "virtual_balance": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "current_balance_date": {
             "type": "string",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "initial_balance_date": {
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date-time"
           },
+          "virtual_balance": {
+            "type": "string",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
           "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "include_net_worth": {
+            "type": "boolean"
+          },
+          "account_role": {
             "type": [
               "string",
               "null"
@@ -188,27 +212,6 @@
             ]
           },
           "account_number": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "opening_balance": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "opening_balance_date": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "include_net_worth": {
-            "type": "boolean"
-          },
-          "account_role": {
             "type": [
               "string",
               "null"
@@ -238,17 +241,32 @@
               "null"
             ]
           },
-          "credit_card_type": {
+          "cc_type": {
             "type": [
               "string",
               "null"
             ]
           },
-          "monthly_payment_date": {
+          "cc_monthly_payment_date": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "opening_balance_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }
@@ -268,40 +286,159 @@
       "accountResource": {
         "type": "object",
         "required": [
-          "type",
           "id",
-          "attributes",
-          "links"
+          "user_id",
+          "account_type",
+          "name",
+          "current_balance",
+          "currency_code",
+          "active",
+          "initial_balance",
+          "initial_balance_date",
+          "virtual_balance",
+          "notes",
+          "include_net_worth",
+          "account_role",
+          "iban",
+          "bic",
+          "account_number",
+          "liability_type",
+          "liability_direction",
+          "interest",
+          "interest_period",
+          "cc_type",
+          "cc_monthly_payment_date",
+          "opening_balance_date",
+          "created_at",
+          "updated_at"
         ],
         "properties": {
-          "type": {
-            "type": "string"
-          },
           "id": {
-            "type": "string",
-            "format": "uuid"
+            "type": "integer",
+            "minimum": 1
           },
-          "attributes": {
-            "type": "object",
-            "required": [
-              "created_at",
-              "updated_at",
-              "name",
-              "type",
-              "currency_code",
-              "current_balance",
-              "active",
-              "currency_decimal_places",
-              "primary_currency_code",
-              "primary_currency_name",
-              "primary_currency_symbol",
-              "primary_currency_decimal_places",
-              "current_balance_date",
-              "include_net_worth"
+          "user_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "account_type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "current_balance": {
+            "type": "string",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "currency_code": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "initial_balance": {
+            "type": "string",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "initial_balance_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "virtual_balance": {
+            "type": "string",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
             ]
           },
-          "links": {
-            "type": "array"
+          "include_net_worth": {
+            "type": "boolean"
+          },
+          "account_role": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "iban": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bic": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "account_number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "liability_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "liability_direction": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "interest": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "interest_period": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cc_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cc_monthly_payment_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "opening_balance_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }
@@ -311,23 +448,94 @@
     "type": "object",
     "required": [
       "name",
-      "type"
+      "account_type",
+      "currency_code"
     ],
     "properties": {
       "name": {
         "type": "string"
       },
-      "type": {
+      "account_type": {
         "type": "string"
       },
       "currency_code": {
         "type": "string"
+      },
+      "opening_balance": {
+        "type": [
+          "string",
+          "number"
+        ]
+      },
+      "opening_balance_date": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "virtual_balance": {
+        "type": [
+          "string",
+          "number"
+        ]
       },
       "active": {
         "type": "boolean"
       },
       "include_net_worth": {
         "type": "boolean"
+      },
+      "account_role": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "iban": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "bic": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "account_number": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "notes": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "liability_type": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "liability_direction": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "interest": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "interest_period": {
+        "type": [
+          "string",
+          "null"
+        ]
       }
     }
   },
@@ -337,14 +545,90 @@
       "name": {
         "type": "string"
       },
-      "type": {
+      "account_type": {
         "type": "string"
+      },
+      "currency_code": {
+        "type": "string"
+      },
+      "opening_balance": {
+        "type": [
+          "string",
+          "number"
+        ]
+      },
+      "opening_balance_date": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "format": "date-time"
+      },
+      "virtual_balance": {
+        "type": [
+          "string",
+          "number"
+        ]
       },
       "active": {
         "type": "boolean"
       },
       "include_net_worth": {
         "type": "boolean"
+      },
+      "account_role": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "iban": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "bic": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "account_number": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "notes": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "liability_type": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "liability_direction": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "interest": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "interest_period": {
+        "type": [
+          "string",
+          "null"
+        ]
       }
     }
   }

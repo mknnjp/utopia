@@ -2,113 +2,148 @@
   "listEnvelope": {
     "type": "object",
     "required": [
+      "current_page",
       "data",
-      "meta"
+      "first_page_url",
+      "from",
+      "last_page",
+      "last_page_url",
+      "links",
+      "next_page_url",
+      "path",
+      "per_page",
+      "prev_page_url",
+      "to",
+      "total"
     ],
     "properties": {
+      "current_page": {
+        "type": "integer",
+        "minimum": 1
+      },
       "data": {
         "type": "array",
         "items": {
           "$ref": "#/definitions/transactionResource"
         }
       },
-      "meta": {
-        "type": "object",
-        "required": [
-          "pagination"
+      "first_page_url": {
+        "type": "string"
+      },
+      "from": {
+        "type": [
+          "integer",
+          "null"
         ],
-        "properties": {
-          "pagination": {
-            "type": "object",
-            "required": [
-              "total",
-              "count",
-              "per_page",
-              "current_page",
-              "total_pages"
-            ],
-            "properties": {
-              "total": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "count": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "per_page": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "current_page": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "total_pages": {
-                "type": "integer",
-                "minimum": 0
-              }
-            }
-          }
+        "minimum": 1
+      },
+      "last_page": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "last_page_url": {
+        "type": "string"
+      },
+      "links": {
+        "type": "array",
+        "items": {
+          "$ref": "#/definitions/paginationLink"
         }
+      },
+      "next_page_url": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "path": {
+        "type": "string"
+      },
+      "per_page": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "prev_page_url": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "to": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 1
+      },
+      "total": {
+        "type": "integer",
+        "minimum": 0
       }
     },
     "definitions": {
-      "transactionResource": {
+      "paginationLink": {
         "type": "object",
         "required": [
-          "type",
-          "id",
-          "attributes",
-          "links"
+          "url",
+          "label",
+          "page",
+          "active"
         ],
         "properties": {
-          "type": {
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
             "type": "string"
           },
-          "id": {
-            "type": "string",
-            "format": "uuid"
+          "page": {
+            "type": [
+              "integer",
+              "null"
+            ]
           },
-          "attributes": {
-            "$ref": "#/definitions/transactionAttributes"
-          },
-          "links": {
-            "type": "array"
+          "active": {
+            "type": "boolean"
           }
         }
       },
-      "transactionAttributes": {
+      "transactionResource": {
         "type": "object",
         "required": [
-          "created_at",
-          "updated_at",
-          "user",
+          "id",
+          "user_id",
           "group_id",
-          "type",
-          "date",
+          "transaction_type",
           "description",
           "amount",
           "currency_code",
-          "reconciled"
+          "date",
+          "source_id",
+          "destination_id",
+          "category_name",
+          "notes",
+          "reconciled",
+          "created_at",
+          "updated_at"
         ],
         "properties": {
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
+          "id": {
+            "type": "integer",
+            "minimum": 1
           },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "user": {
-            "type": "string"
+          "user_id": {
+            "type": "integer",
+            "minimum": 1
           },
           "group_id": {
             "type": "string",
-            "format": "uuid"
+            "minLength": 1
           },
-          "type": {
+          "transaction_type": {
             "type": "string",
             "enum": [
               "withdrawal",
@@ -116,40 +151,31 @@
               "transfer"
             ]
           },
-          "date": {
-            "type": "string",
-            "format": "date-time"
-          },
           "description": {
             "type": "string"
           },
           "amount": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
           },
           "currency_code": {
-            "type": "string"
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "date": {
+            "type": "string",
+            "format": "date-time"
           },
           "source_id": {
             "type": [
-              "string",
-              "null"
-            ]
-          },
-          "source_name": {
-            "type": [
-              "string",
+              "integer",
               "null"
             ]
           },
           "destination_id": {
             "type": [
-              "string",
-              "null"
-            ]
-          },
-          "destination_name": {
-            "type": [
-              "string",
+              "integer",
               "null"
             ]
           },
@@ -167,6 +193,14 @@
           },
           "reconciled": {
             "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }
@@ -186,36 +220,93 @@
       "transactionResource": {
         "type": "object",
         "required": [
-          "type",
           "id",
-          "attributes",
-          "links"
+          "user_id",
+          "group_id",
+          "transaction_type",
+          "description",
+          "amount",
+          "currency_code",
+          "date",
+          "source_id",
+          "destination_id",
+          "category_name",
+          "notes",
+          "reconciled",
+          "created_at",
+          "updated_at"
         ],
         "properties": {
-          "type": {
-            "type": "string"
-          },
           "id": {
-            "type": "string",
-            "format": "uuid"
+            "type": "integer",
+            "minimum": 1
           },
-          "attributes": {
-            "type": "object",
-            "required": [
-              "created_at",
-              "updated_at",
-              "user",
-              "group_id",
-              "type",
-              "date",
-              "description",
-              "amount",
-              "currency_code",
-              "reconciled"
+          "user_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "group_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "transaction_type": {
+            "type": "string",
+            "enum": [
+              "withdrawal",
+              "deposit",
+              "transfer"
             ]
           },
-          "links": {
-            "type": "array"
+          "description": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "currency_code": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "destination_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "category_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reconciled": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }
@@ -224,6 +315,7 @@
   "createRequest": {
     "type": "object",
     "required": [
+      "group_id",
       "transaction_type",
       "description",
       "amount",
@@ -232,7 +324,7 @@
     "properties": {
       "group_id": {
         "type": "string",
-        "format": "uuid"
+        "minLength": 1
       },
       "transaction_type": {
         "type": "string",
@@ -246,7 +338,10 @@
         "type": "string"
       },
       "amount": {
-        "type": "string"
+        "type": [
+          "string",
+          "number"
+        ]
       },
       "currency_code": {
         "type": "string"
@@ -256,40 +351,42 @@
         "format": "date-time"
       },
       "source_id": {
-        "type": "string",
-        "format": "uuid"
+        "type": [
+          "integer",
+          "null"
+        ]
       },
       "destination_id": {
-        "type": "string",
-        "format": "uuid"
+        "type": [
+          "integer",
+          "null"
+        ]
       },
       "category_name": {
-        "type": "string"
+        "type": [
+          "string",
+          "null"
+        ]
       },
       "notes": {
-        "type": "string"
-      },
-      "reconciled": {
-        "type": "boolean"
+        "type": [
+          "string",
+          "null"
+        ]
       }
     }
   },
   "updateRequest": {
     "type": "object",
     "properties": {
-      "transaction_type": {
-        "type": "string",
-        "enum": [
-          "withdrawal",
-          "deposit",
-          "transfer"
-        ]
-      },
       "description": {
         "type": "string"
       },
       "amount": {
-        "type": "string"
+        "type": [
+          "string",
+          "number"
+        ]
       },
       "currency_code": {
         "type": "string"
@@ -299,18 +396,28 @@
         "format": "date-time"
       },
       "source_id": {
-        "type": "string",
-        "format": "uuid"
+        "type": [
+          "integer",
+          "null"
+        ]
       },
       "destination_id": {
-        "type": "string",
-        "format": "uuid"
+        "type": [
+          "integer",
+          "null"
+        ]
       },
       "category_name": {
-        "type": "string"
+        "type": [
+          "string",
+          "null"
+        ]
       },
       "notes": {
-        "type": "string"
+        "type": [
+          "string",
+          "null"
+        ]
       },
       "reconciled": {
         "type": "boolean"
