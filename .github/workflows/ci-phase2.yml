@@ -1,10 +1,12 @@
-name: CI Phase 2 — Compatibility Verification Suite
+name: CI Phase 2 — Compatibility Verification Suite (legacy — disabled)
 
+# DISABLED after the Laravel Rust migration (PR #81 / restoration PR #83).
+# This Python + Schemathesis + Bun + docker-compose flow targeted the axum
+# binary, the old SQL schema and the Bun seed scripts. It is kept for
+# reference and manual dispatch only. The Python compatibility suite will be
+# re-wired into .github/workflows/ci.yml after the Docker/seed reconciliation.
 on:
-  pull_request:
-    branches: [main]
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read

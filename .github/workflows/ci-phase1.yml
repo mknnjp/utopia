@@ -1,10 +1,12 @@
-name: CI Phase 1
+name: CI Phase 1 (legacy axum stack — disabled)
 
+# DISABLED after the Laravel Rust migration (PR #81 / restoration PR #83).
+# Its Rust quality gates are superseded by .github/workflows/ci.yml
+# (fmt, clippy -D warnings, cargo test, blocking cargo audit). This workflow
+# also assumed the axum/sqlx layout and ran nextest without a Postgres service.
+# Kept for reference; manual dispatch only until the Docker/seed reconciliation
+# lands. Do not re-enable without updating it to the Laravel stack.
 on:
-  push:
-    branches:
-      - main
-  pull_request:
   workflow_dispatch:
 
 concurrency:
