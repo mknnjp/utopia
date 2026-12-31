@@ -22,5 +22,5 @@
     format json
   }
 
-  reverse_proxy utopia-api:3000
+  reverse_proxy utopia-api:8000
 }

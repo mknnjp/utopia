@@ -9,31 +9,36 @@ services:
       - ../.env
     depends_on:
       postgres:
-        condition: service_started
+        condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:3000/metrics || exit 1"]
-      interval: 2s
-      timeout: 3s
+      test: ["CMD-SHELL", "curl -sf http://localhost:8000/up || exit 1"]
+      interval: 5s
+      timeout: 5s
       retries: 10
       start_period: 5s
     networks:
       - internal
     ports:
-      - "3000:3000"
+      - "8000:8000"
 
   postgres:
-    image: postgres:17.2-alpine3.21
+    image: postgres:18-alpine
     container_name: utopia-postgres
     environment:
-      POSTGRES_DB: utopia
-      POSTGRES_USER: utopia
-      POSTGRES_PASSWORD: utopia
+      POSTGRES_DB: laravel
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:
       - "5432:5432"
     networks:
       - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   caddy:
     image: caddy:2.8.4-alpine
@@ -86,7 +91,6 @@ services:
     profiles: ["observability"]
     volumes:
       - ./loki/loki-config.yml:/etc/loki/local-config.yaml:ro
-      - loki_data:/loki
     command: ["-config.file=/etc/loki/local-config.yaml"]
     networks:
       - internal
@@ -115,7 +119,7 @@ services:
     container_name: utopia-postgres-exporter
     profiles: ["observability"]
     environment:
-      DATA_SOURCE_NAME: postgres://utopia:utopia@postgres:5432/utopia?sslmode=disable
+      DATA_SOURCE_NAME: postgres://postgres:password@postgres:5432/laravel?sslmode=disable
     networks:
       - internal
 

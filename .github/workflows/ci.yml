@@ -98,3 +98,74 @@ jobs:
 
             - name: Build assets
               run: npm run build
+
+    compatibility:
+        name: Firefly-III compatibility (advisory)
+        runs-on: ubuntu-latest
+        needs: [rust]
+        continue-on-error: true
+        services:
+            postgres:
+                image: postgres:18-alpine
+                env:
+                    POSTGRES_PASSWORD: password
+                    POSTGRES_DB: laravel
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd "pg_isready -U postgres"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
+        env:
+            DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/laravel
+            APP_BASE_URL: http://localhost:8000
+            SERVER_HOST: 0.0.0.0
+            SERVER_PORT: 8000
+            BOOTSTRAP_KEY: ${{ secrets.BOOTSTRAP_KEY || 'ci-test-bootstrap-key-2026' }}
+        steps:
+            - uses: actions/checkout@v7
+
+            - uses: dtolnay/rust-toolchain@stable
+
+            - name: Build release binary
+              run: cargo build --release --locked
+
+            - name: Run migrations
+              run: ./target/release/utopia-laravel-rust migrate --force
+
+            - name: Seed database
+              run: ./target/release/utopia-laravel-rust db:seed --force
+
+            - name: Start application server
+              run: |
+                  ./target/release/utopia-laravel-rust > /tmp/utopia-api.log 2>&1 &
+                  echo $! > /tmp/utopia-api.pid
+                  for i in $(seq 1 30); do
+                    if curl -sf http://localhost:8000/up > /dev/null 2>&1; then
+                      echo "Application is healthy"
+                      exit 0
+                    fi
+                    echo "Attempt $i/30: not ready yet..."
+                    sleep 2
+                  done
+                  echo "Application did not become healthy within 60s"
+                  cat /tmp/utopia-api.log
+                  exit 1
+
+            - uses: astral-sh/setup-uv@v7
+              with:
+                  version: "0.14.0"
+                  python-version: "3.15"
+                  enable-cache: true
+
+            - name: Install compatibility dependencies
+              working-directory: compatibility-tests
+              run: uv sync --locked --dev
+
+            - name: Run deterministic compatibility flow tests
+              working-directory: compatibility-tests
+              env:
+                  APP_BASE_URL: http://localhost:8000
+                  BOOTSTRAP_KEY: ${{ secrets.BOOTSTRAP_KEY || 'ci-test-bootstrap-key-2026' }}
+              run: uv run pytest tests/test_flows.py -v
