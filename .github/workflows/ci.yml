@@ -108,14 +108,14 @@ jobs:
               run: cargo build --release --locked
 
             - name: Run migrations
-              run: ./target/release/utopia-laravel-rust migrate --force
+              run: ./target/release/utopia migrate --force
 
             - name: Seed database
-              run: ./target/release/utopia-laravel-rust db:seed --force
+              run: ./target/release/utopia db:seed --force
 
             - name: Start application server
               run: |
-                  ./target/release/utopia-laravel-rust > /tmp/utopia-api.log 2>&1 &
+                  ./target/release/utopia > /tmp/utopia-api.log 2>&1 &
                   echo $! > /tmp/utopia-api.pid
                   for i in $(seq 1 30); do
                     if curl -sf http://localhost:8000/up > /dev/null 2>&1; then
