@@ -39,17 +39,6 @@
 lcov.info
 doc/
 
-# --- Node.js / pnpm / frontend ----------------------------------------------
-# node_modules はルートと scripts/seed の両方を覆うよう任意階層で無視する。
-node_modules/
-pnpm-lock.yaml
-
-# Laravel / Vite Plus のビルド成果物と一時ファイル
-/public/build
-/public/hot
-/.vite
-/bootstrap/ssr
-
 # --- Laravel framework runtime ----------------------------------------------
 # storage/app と storage/logs は配下の .gitignore が内容を制御する。
 # セッション保存ディレクトリのみルート側で個別に無視する。
