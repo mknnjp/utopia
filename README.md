@@ -11,8 +11,9 @@ compatibility with Firefly-III.
 
 Utopia implements a subset of the Firefly-III API surface to provide accounts,
 token management, transaction journals, and Prometheus metrics. This repository
-contains the server implementation, database migrations, and supporting
-infrastructure for local development and observability.
+contains the API-only server implementation, database migrations, and supporting
+infrastructure for local development and observability. It does not include a
+web frontend.
 
 ## Supported API (high level)
 
